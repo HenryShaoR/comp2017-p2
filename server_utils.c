@@ -1,7 +1,9 @@
 #include "server_utils.h"
 
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <limits.h>
 
 #include "server_type.h"
 
@@ -98,7 +100,7 @@ struct node* get_client_node(const struct linked_list* list, const pid_t pid) {
 
     struct node* curr = list->head;
     while (curr != NULL) {
-        struct client* client = (struct client*)curr->data;
+        struct client* client = (struct client*) curr->data;
         if (client->pid == pid) {
             return curr;
         }
@@ -122,4 +124,57 @@ struct node* get_object_node(const struct linked_list* list, const size_t id) {
         curr = curr->next;
     }
     return NULL;
+}
+
+// Parsers
+
+int split(const char* str, char **ret) {
+    char *copy = strdup(str);
+    char *save_ptr = NULL;
+    char *token = strtok_r(copy, " ", &save_ptr);
+
+    int count = 0;
+
+    while (token != NULL && count < MAX_SPLIT) {
+        ret[count] = strdup(token);
+        count++;
+
+        token = strtok_r(NULL, " ", &save_ptr);
+    }
+
+    free(copy);
+    return count;
+}
+
+int parse_size_t(const char* str, size_t* ret) {
+    if (str == NULL || *str == '\0' || str[0] == '-') {
+        return -1;
+    }
+
+    char *end = NULL;
+
+    errno = 0;
+    unsigned long long value = strtoull(str, &end, 10);
+    if (errno != 0 || end == str || *end != '\0' || value > SIZE_MAX) {
+        return -1;
+    }
+    *ret = (size_t) value;
+    return 0;
+}
+
+int parse_ssize_t(const char* str, ssize_t* ret) {
+    if (str == NULL || *str == '\0') {
+        return -1;
+    }
+
+    char *end = NULL;
+
+    errno = 0;
+    long long value = strtoll(str, &end, 10);
+    if (errno != 0 || end == str || *end != '\0' || value < -SSIZE_MAX - 1LL ||
+        value > SSIZE_MAX) {
+        return -1;
+    }
+    *ret = (ssize_t) value;
+    return 0;
 }
