@@ -47,6 +47,12 @@ char* handle_rpc(const struct handler_map* MAP, const char* cmd,
 
         int split_count = split(cmd, args);
 
+        if (split_count == -3) {
+            // Strings in args are freed in split()
+            free(args);
+            return "-3";
+        }
+
         if (strncmp(args[0], MAP[i].prefix, len) == 0) {
             if (split_count != MAP[i].arg_count) {
                 free_str_arr(args, split_count);
