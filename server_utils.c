@@ -129,9 +129,9 @@ struct node* get_object_node(const struct linked_list* list, const size_t id) {
 // Parsers
 
 int split(const char* str, char **ret) {
-    char *copy = strdup(str);
-    char *save_ptr = NULL;
-    char *token = strtok_r(copy, " ", &save_ptr);
+    char* copy = strdup(str);
+    char* save_ptr = NULL;
+    char* token = strtok_r(copy, " ", &save_ptr);
 
     int count = 0;
 
@@ -146,12 +146,22 @@ int split(const char* str, char **ret) {
     return count;
 }
 
+void free_str_arr(char** arr, const int len) {
+    if (arr == NULL) {
+        return;
+    }
+
+    for (int i = 0; i < len; i++) {
+        free(arr[i]);
+    }
+}
+
 int parse_size_t(const char* str, size_t* ret) {
     if (str == NULL || *str == '\0' || str[0] == '-') {
         return -1;
     }
 
-    char *end = NULL;
+    char* end = NULL;
 
     errno = 0;
     unsigned long long value = strtoull(str, &end, 10);
@@ -167,7 +177,7 @@ int parse_ssize_t(const char* str, ssize_t* ret) {
         return -1;
     }
 
-    char *end = NULL;
+    char* end = NULL;
 
     errno = 0;
     long long value = strtoll(str, &end, 10);

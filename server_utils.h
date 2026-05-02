@@ -22,6 +22,7 @@ struct node* get_object_node(const struct linked_list* list, const size_t id);
 // Parsers
 
 int split(const char* str, char** ret);
+void free_str_arr(char** arr, const int len);
 int parse_size_t(const char* str, size_t* ret);
 int parse_ssize_t(const char* str, ssize_t* ret);
 
