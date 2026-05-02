@@ -130,6 +130,11 @@ struct node* get_object_node(const struct linked_list* list, const size_t id) {
 
 int split(const char* str, char **ret) {
     char* copy = strdup(str);
+
+    if (copy == NULL) {
+        return -3;
+    }
+
     char* save_ptr = NULL;
     char* token = strtok_r(copy, " ", &save_ptr);
 
@@ -137,6 +142,13 @@ int split(const char* str, char **ret) {
 
     while (token != NULL && count < MAX_SPLIT) {
         ret[count] = strdup(token);
+
+        if (ret[count] == NULL) {
+            free(copy);
+            free_str_arr(ret, count);
+            return -3;
+        }
+
         count++;
 
         token = strtok_r(NULL, " ", &save_ptr);
