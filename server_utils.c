@@ -195,7 +195,7 @@ void free_str_arr(char** arr, const int len) {
 
 int parse_color_t(const char* str, color_t* ret) {
     if (str == NULL || *str == '\0' || str[0] == '-') {
-        return -1;
+        return -2;
     }
 
     char* end = NULL;
@@ -203,7 +203,7 @@ int parse_color_t(const char* str, color_t* ret) {
     errno = 0;
     unsigned long long value = strtoull(str, &end, 10);
     if (errno != 0 || end == str || *end != '\0' || value > UINT32_MAX) {
-        return -1;
+        return -2;
     }
     *ret = (color_t) value;
     return 0;
@@ -211,7 +211,7 @@ int parse_color_t(const char* str, color_t* ret) {
 
 int parse_size_t(const char* str, size_t* ret) {
     if (str == NULL || *str == '\0' || str[0] == '-') {
-        return -1;
+        return -2;
     }
 
     char* end = NULL;
@@ -219,7 +219,7 @@ int parse_size_t(const char* str, size_t* ret) {
     errno = 0;
     unsigned long long value = strtoull(str, &end, 10);
     if (errno != 0 || end == str || *end != '\0' || value > SIZE_MAX) {
-        return -1;
+        return -2;
     }
     *ret = (size_t) value;
     return 0;
@@ -227,7 +227,7 @@ int parse_size_t(const char* str, size_t* ret) {
 
 int parse_ssize_t(const char* str, ssize_t* ret) {
     if (str == NULL || *str == '\0') {
-        return -1;
+        return -2;
     }
 
     char* end = NULL;
@@ -236,8 +236,27 @@ int parse_ssize_t(const char* str, ssize_t* ret) {
     long long value = strtoll(str, &end, 10);
     if (errno != 0 || end == str || *end != '\0' || value < -SSIZE_MAX - 1LL ||
         value > SSIZE_MAX) {
-        return -1;
+        return -2;
     }
     *ret = (ssize_t) value;
     return 0;
+}
+
+int parse_bool(const char* str, bool* ret) {
+    size_t result;
+    int err = parse_size_t(str, &result);
+    if (err != 0) {
+        return err;
+    }
+
+    if (result == 0) {
+        *ret = false;
+        return 0;
+    }
+
+    if (result == 1) {
+        *ret = true;
+        return 0;
+    }
+    return -2;
 }
