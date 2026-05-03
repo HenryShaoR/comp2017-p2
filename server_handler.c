@@ -9,6 +9,8 @@
 #include "server_type.h"
 #include "server_utils.h"
 
+#define MAX_RET_LEN (100)
+
 struct handler_map {
     char* prefix;
     void (*handler) (char** args, struct client* client,
@@ -37,6 +39,21 @@ void start(struct data_manager* data) {
         {"share_canvas",         share_canvas,         2},
         {"barrier",              barrier,              2},
     };
+
+    struct client* fake = malloc(sizeof(struct client));
+    char* ret_val = calloc(MAX_RET_LEN, sizeof(struct client));
+
+    if (fake == NULL || ret_val == NULL) {
+        sprintf(ret_val, "-3");
+        return;
+    }
+
+    fake->pid = 123;
+    append(data -> clients, fake);
+
+    handle_rpc(MAP, "create_canvas 100 100 0", fake, data, ret_val);
+
+    printf("%s\n", ret_val);
 }
 
 void handle_rpc(const struct handler_map* MAP, const char* cmd,
@@ -70,6 +87,7 @@ void handle_rpc(const struct handler_map* MAP, const char* cmd,
             MAP[i].handler(args, client, data, ret_val);
             free_str_arr(args, split_count);
             free(args);
+            return;
         }
     }
     sprintf(ret_val, "-1");

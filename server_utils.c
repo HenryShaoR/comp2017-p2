@@ -41,7 +41,7 @@ int append(struct linked_list* list, void* new_data) {
     return insert(list, list->tail, new_data);
 }
 
-void remove(struct linked_list* list, struct node* node) {
+void remove_node(struct linked_list* list, struct node* node) {
     if (list == NULL || node == NULL) {
         return;
     }
@@ -126,6 +126,21 @@ struct node* get_object_node(const struct linked_list* list, const size_t id) {
         curr = curr->next;
     }
     return NULL;
+}
+
+void free_list(struct linked_list* list) {
+    if (list == NULL) {
+        return;
+    }
+
+    struct node* curr = list->head;
+    while (curr != NULL) {
+        struct node* next = curr->next;
+        remove_node(list, curr);
+        curr = next;
+    }
+
+    free(list);
 }
 
 // Parsers
