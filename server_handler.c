@@ -52,25 +52,37 @@ void start(struct system* sys) {
     append(sys->clients, fake);
 
     handle_rpc(MAP, "create_canvas 100 100 0", fake, sys, ret_val);
-    printf("%s\n", ret_val);
+    printf("%s\n", ret_val);  // 0 0
 
     handle_rpc(MAP, "create_rectangle 50 50 0 0", fake, sys, ret_val);
-    printf("%s\n", ret_val);
+    printf("%s\n", ret_val);  // 0 0
 
     handle_rpc(MAP, "place_sprite 0 0 25 25", fake, sys, ret_val);
-    printf("%s\n", ret_val);
+    printf("%s\n", ret_val);  // 0 0
 
     handle_rpc(MAP, "destroy_sprite 0", fake, sys, ret_val);
-    printf("%s\n", ret_val);
+    printf("%s\n", ret_val);  // 0 1 - in use
+
+    handle_rpc(MAP, "set_animation_params 0 -10 -10 5 5", fake, sys, ret_val);
+    printf("%s\n", ret_val);  // 0
 
     handle_rpc(MAP, "destroy_placement 0", fake, sys, ret_val);
-    printf("%s\n", ret_val);
+    printf("%s\n", ret_val);  // 0
+
+    handle_rpc(MAP, "destroy_placement 0", fake, sys, ret_val);
+    printf("%s\n", ret_val);  // -2 - placement already destroyed
+
+    handle_rpc(MAP, "set_animation_params 0 -10 -10 5 5", fake, sys, ret_val);
+    printf("%s\n", ret_val);  // -2 - placement already destroyed
 
     handle_rpc(MAP, "destroy_sprite 0", fake, sys, ret_val);
-    printf("%s\n", ret_val);
+    printf("%s\n", ret_val);  // 0 0
+
+    handle_rpc(MAP, "destroy_sprite 0", fake, sys, ret_val);
+    printf("%s\n", ret_val);  // -2 - placement already destroyed
 
     handle_rpc(MAP, "destroy_canvas 0", fake, sys, ret_val);
-    printf("%s\n", ret_val);
+    printf("%s\n", ret_val);  // 0
 }
 
 void handle_rpc(const struct handler_map* MAP, const char* cmd,
@@ -560,7 +572,37 @@ void destroy_placement(char** args, struct client* client,
 void set_animation_params(char** args, struct client* client,
     struct system* sys, char* ret_val) {
 
-    return;
+    (void) client;
+
+    size_t placement_id = 0;
+    ssize_t vx = 0;
+    ssize_t vy = 0;
+    ssize_t ax = 0;
+    ssize_t ay = 0;
+
+    int err1 = parse_size_t(args[1], &placement_id);
+    int err2 = parse_ssize_t(args[2], &vx);
+    int err3 = parse_ssize_t(args[3], &vy);
+    int err4 = parse_ssize_t(args[4], &ax);
+    int err5 = parse_ssize_t(args[5], &ay);
+
+    if (err1 != 0 || err2 != 0 || err3 != 0 || err4 != 0 || err5 != 0) {
+        sprintf(ret_val, "-2");
+        return;
+    }
+
+    struct node* placement_node = get_placement(sys->canvases, &placement_id);
+
+    if (placement_node == NULL) {
+        sprintf(ret_val, "-2");
+        return;
+    }
+
+    struct placement_wrapper* placement = placement_node->data;
+    // delegate to libanimate
+    animate_set_animation_params(placement->obj, vx, vy, ax, ay);
+
+    sprintf(ret_val, "0");
 }
 
 void disconnect(char** args, struct client* client,
