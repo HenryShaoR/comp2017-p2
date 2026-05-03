@@ -54,6 +54,15 @@ void start(struct system* sys) {
     handle_rpc(MAP, "create_canvas 100 100 0", fake, sys, ret_val);
     printf("%s\n", ret_val);
 
+    handle_rpc(MAP, "create_rectangle 50 50 0 0", fake, sys, ret_val);
+    printf("%s\n", ret_val);
+
+    handle_rpc(MAP, "place_sprite 0 0 25 25", fake, sys, ret_val);
+    printf("%s\n", ret_val);
+
+    handle_rpc(MAP, "destroy_sprite 0", fake, sys, ret_val);
+    printf("%s\n", ret_val);
+
     handle_rpc(MAP, "destroy_canvas 0", fake, sys, ret_val);
     printf("%s\n", ret_val);
 }
@@ -112,6 +121,12 @@ void create_canvas(char** args, struct client* client,
     }
 
     struct canvas* canvas = animate_create_canvas(height, width, bg_color);
+
+    if (canvas == NULL) {
+        sprintf(ret_val, "-3");
+        return;
+    }
+
     struct canvas_wrapper* canvas_wrapper =
         malloc(sizeof(struct canvas_wrapper));
     struct linked_list* editors = new_list();
@@ -161,8 +176,6 @@ void destroy_canvas(char** args, struct client* client,
 
     struct canvas_wrapper* canvas = canvas_node->data;
 
-    printf("  %d %d\n", canvas->owner_id, client->pid);
-
     if (canvas->owner_id != client->pid &&
         get(client_node, canvas->editor_id, &(client->pid)) == NULL) {
         // Assume everyone has access can delete the canvas.
@@ -173,8 +186,6 @@ void destroy_canvas(char** args, struct client* client,
 
     int active_usage = canvas->editor_id->size;
     if (canvas->owner_id != -1) active_usage++;
-
-    printf("  %d %d\n", active_usage, canvas->editor_id->size);
 
     if (active_usage > 1) {
         // Other users are still using
@@ -192,6 +203,7 @@ void destroy_canvas(char** args, struct client* client,
         (curr_placement->sprite->use_count)--;
         // delegate to libanimate
         animate_destroy_placement(curr_placement->obj);
+        curr_placement_node = curr_placement_node->next;
     }
     // delegate to libanimate
     animate_destroy_canvas(canvas->obj);
@@ -216,6 +228,12 @@ void create_sprite(char** args, struct client* client,
     }
 
     struct sprite* sprite = animate_create_sprite(filepath);
+
+    if (sprite == NULL) {
+        sprintf(ret_val, "-3");
+        return;
+    }
+
     struct sprite_wrapper* sprite_wrapper =
         malloc(sizeof(struct sprite_wrapper));
 
@@ -225,7 +243,7 @@ void create_sprite(char** args, struct client* client,
 
     (sys->sprite_id)++;
     append(sys->sprites, sprite_wrapper);
-    sprintf(ret_val, "0 %lu", sprite_wrapper->id);
+    sprintf(ret_val, "0 %llu", (unsigned long long) sprite_wrapper->id);
 }
 
 void create_rectangle(char** args, struct client* client,
@@ -243,12 +261,18 @@ struct system* sys, char* ret_val) {
     int err3 = parse_color_t(args[3], &c);
     int err4 = parse_bool(args[4], &filled);
 
-    if (err1 != 0 && err2 != 0 && err3 != 0 && err4 != 0) {
+    if (err1 != 0 || err2 != 0 || err3 != 0 || err4 != 0) {
         sprintf(ret_val, "-2");
         return;
     }
 
     struct sprite* sprite = animate_create_rectangle(width, height, c, filled);
+
+    if (sprite == NULL) {
+        sprintf(ret_val, "-3");
+        return;
+    }
+
     struct sprite_wrapper* sprite_wrapper =
         malloc(sizeof(struct sprite_wrapper));
 
@@ -258,7 +282,7 @@ struct system* sys, char* ret_val) {
 
     (sys->sprite_id)++;
     append(sys->sprites, sprite_wrapper);
-    sprintf(ret_val, "0 %lu", sprite_wrapper->id);
+    sprintf(ret_val, "0 %llu", (unsigned long long) sprite_wrapper->id);
 }
 
 void create_circle(char** args, struct client* client,
@@ -274,12 +298,18 @@ struct system* sys, char* ret_val) {
     int err2 = parse_color_t(args[3], &c);
     int err3 = parse_bool(args[4], &filled);
 
-    if (err1 != 0 && err2 != 0 && err3 != 0) {
+    if (err1 != 0 || err2 != 0 || err3 != 0) {
         sprintf(ret_val, "-2");
         return;
     }
 
     struct sprite* sprite = animate_create_circle(radius, c, filled);
+
+    if (sprite == NULL) {
+        sprintf(ret_val, "-3");
+        return;
+    }
+
     struct sprite_wrapper* sprite_wrapper =
         malloc(sizeof(struct sprite_wrapper));
 
@@ -289,7 +319,7 @@ struct system* sys, char* ret_val) {
 
     (sys->sprite_id)++;
     append(sys->sprites, sprite_wrapper);
-    sprintf(ret_val, "0 %lu", sprite_wrapper->id);
+    sprintf(ret_val, "0 %llu", (unsigned long long) sprite_wrapper->id);
 }
 
 void destroy_sprite(char** args, struct client* client,
@@ -328,7 +358,61 @@ void destroy_sprite(char** args, struct client* client,
 void place_sprite(char** args, struct client* client,
     struct system* sys, char* ret_val) {
 
-    return;
+    (void) client;
+
+    size_t canvas_id = 0;
+    size_t sprite_id = 0;
+    ssize_t x = 0;
+    ssize_t y = 0;
+
+    int err1 = parse_size_t(args[1], &canvas_id);
+    int err2 = parse_size_t(args[2], &sprite_id);
+    int err3 = parse_ssize_t(args[3], &x);
+    int err4 = parse_ssize_t(args[4], &y);
+
+    if (err1 != 0 || err2 != 0 || err3 != 0 || err4 != 0) {
+        sprintf(ret_val, "-2");
+        return;
+    }
+
+    struct node* canvas_node =
+        get(canvas_wrapper_node, sys->canvases, &canvas_id);
+    struct node* sprite_node =
+        get(sprite_wrapper_node, sys->sprites, &sprite_id);
+
+    if (canvas_node == NULL || sprite_node == NULL) {
+        sprintf(ret_val, "-2");
+        return;
+    }
+
+    struct canvas_wrapper* canvas = canvas_node->data;
+    struct sprite_wrapper* sprite = sprite_node->data;
+
+    struct sprite_placement* placement = animate_place_sprite(
+        canvas->obj, sprite->obj, x, y);
+
+    if (placement == NULL) {
+        sprintf(ret_val, "-3");
+        return;
+    }
+
+    struct placement_wrapper* placement_wrapper =
+        malloc(sizeof(struct placement_wrapper));
+
+    if (placement_wrapper == NULL) {
+        sprintf(ret_val, "-3");
+        return;
+    }
+
+    placement_wrapper->id = sys->placement_id;
+    placement_wrapper->obj = placement;
+    placement_wrapper->canvas = canvas;
+    placement_wrapper->sprite = sprite;
+
+    append(canvas->placements, placement_wrapper);
+    (sprite->use_count)++;
+
+    sprintf(ret_val, "0 %llu", (unsigned long long) placement_wrapper->id);
 }
 
 void placement_up(char** args, struct client* client,

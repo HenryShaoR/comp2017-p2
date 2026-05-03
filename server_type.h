@@ -65,7 +65,7 @@ struct system {
     struct linked_list* sprites;      // linked_list<sprite_wrapper>
     size_t canvas_id;
     size_t sprite_id;
-    size_t sprite_placement_id;
+    size_t placement_id;
 };
 
 #endif //SERVER_TYPE_H
