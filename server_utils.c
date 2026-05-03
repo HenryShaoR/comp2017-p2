@@ -5,6 +5,8 @@
 #include <string.h>
 #include <limits.h>
 
+#include <animate/animate.h>
+
 #include "server_type.h"
 
 // Linked List Utils
@@ -166,6 +168,22 @@ void free_str_arr(char** arr, const int len) {
     for (int i = 0; i < len; i++) {
         free(arr[i]);
     }
+}
+
+int parse_color_t(const char* str, color_t* ret) {
+    if (str == NULL || *str == '\0' || str[0] == '-') {
+        return -1;
+    }
+
+    char* end = NULL;
+
+    errno = 0;
+    unsigned long long value = strtoull(str, &end, 10);
+    if (errno != 0 || end == str || *end != '\0' || value > UINT32_MAX) {
+        return -1;
+    }
+    *ret = (color_t) value;
+    return 0;
 }
 
 int parse_size_t(const char* str, size_t* ret) {

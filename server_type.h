@@ -22,7 +22,18 @@ struct client {
 struct object_wrapper {
     size_t id;
     void* obj;
-    struct linked_list* owned_object;
+    pid_t owner;
+    struct linked_list* shared_to;
+};
+
+struct data_manager {
+    struct linked_list* clients;
+    struct linked_list* canvas;
+    size_t canvas_id;
+    struct linked_list* sprites;
+    size_t sprites_id;
+    struct linked_list* sprite_placements;
+    size_t sprite_placements_id;
 };
 
 #endif //SERVER_TYPE_H

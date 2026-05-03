@@ -3,6 +3,8 @@
 
 #include <stdlib.h>
 
+#include <animate/animate.h>
+
 #include "server_type.h"
 
 // functions have at most 5 arguments. >= 6 can be treated as the same.
@@ -23,6 +25,7 @@ struct node* get_object_node(const struct linked_list* list, const size_t id);
 
 int split(const char* str, char** ret);
 void free_str_arr(char** arr, const int len);
+int parse_color_t(const char* str, color_t* ret);
 int parse_size_t(const char* str, size_t* ret);
 int parse_ssize_t(const char* str, ssize_t* ret);
 
