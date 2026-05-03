@@ -33,6 +33,9 @@ struct linked_list {
 
 struct client {
     pid_t pid;
+    char* c2s;
+    char* s2c;
+    char* username;
 };
 
 struct canvas_wrapper {

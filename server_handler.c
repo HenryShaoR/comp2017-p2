@@ -35,7 +35,7 @@ void start(struct system* sys) {
     };
 
     struct client* fake = malloc(sizeof(struct client));
-    char* ret_val = calloc(MAX_RET_LEN, sizeof(struct client));
+    char* ret_val = calloc(MAX_RET_LEN, sizeof(char));
 
     if (ret_val == NULL) {
         free(fake);
@@ -48,8 +48,31 @@ void start(struct system* sys) {
         return;
     }
 
+
+    // register a user in elsewhere
+
     fake->pid = 123;
-    append(sys->clients, fake);
+    // to be replaced by MAX_FIFO_LEN
+    char* c2s = malloc(MAX_RET_LEN * sizeof(char));
+    char* s2c = malloc(MAX_RET_LEN * sizeof(char));
+    if (c2s == NULL || s2c == NULL) {
+        free(c2s);
+        free(s2c);
+        sprintf(ret_val, "-3");
+        return;
+    }
+    snprintf(c2s, MAX_RET_LEN, "FIFO_C2S_%lld", (long long) fake->pid);
+    snprintf(s2c, MAX_RET_LEN, "FIFO_S2C_%lld", (long long) fake->pid);
+    fake->c2s = c2s;
+    fake->s2c = s2c;
+    fake->username = "fake user";
+    int err = append(sys->clients, fake);
+    if (err != 0) {
+        sprintf(ret_val, "%d", err);
+        return;
+    }
+
+    // end user registration
 
     handle_rpc(MAP, "create_canvas 100 100 0", fake, sys, ret_val);
     printf("%s\n", ret_val);  // 0 0
@@ -83,6 +106,12 @@ void start(struct system* sys) {
 
     handle_rpc(MAP, "destroy_canvas 0", fake, sys, ret_val);
     printf("%s\n", ret_val);  // 0
+
+    handle_rpc(MAP, "Disconnect", fake, sys, ret_val);
+    printf("%s\n", ret_val);  // 0
+
+    handle_rpc(MAP, "Disconnect", fake, sys, ret_val);
+    printf("%s\n", ret_val);  // -3 - unexpected: disconnect again
 }
 
 void handle_rpc(const struct handler_map* MAP, const char* cmd,
@@ -608,7 +637,19 @@ void set_animation_params(char** args, struct client* client,
 void disconnect(char** args, struct client* client,
     struct system* sys, char* ret_val) {
 
-    return;
+    (void) args;
+
+    struct node* client_n = get(client_node, sys->clients, &(client->pid));
+    if (client_n == NULL) {
+        // unexpected exception
+        sprintf(ret_val, "-3");
+        return;
+    }
+    remove_node(sys->clients, client_n);
+    free(client->c2s);
+    free(client->s2c);
+    free(client);
+    sprintf(ret_val, "0");
 }
 
 void generate(char** args, struct client* client,

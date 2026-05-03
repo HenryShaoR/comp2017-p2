@@ -81,7 +81,7 @@ struct node* get(const cmp fn, const struct linked_list* list, const void* id) {
 
     struct node* curr = list->head;
     while (curr != NULL) {
-        if (fn(curr, id)) {
+        if (fn(curr->data, id)) {
             return curr;
         }
         curr = curr->next;
@@ -145,29 +145,29 @@ void free_list(struct linked_list* list) {
 
 // Concrete cmp functions
 
-int canvas_wrapper_node(const void* node, const void* id) {
-    struct canvas_wrapper* wrapper = (struct canvas_wrapper*) node;
+int canvas_wrapper_node(const void* data, const void* id) {
+    struct canvas_wrapper* wrapper = (struct canvas_wrapper*) data;
     size_t* wrapper_id = (size_t*) id;
 
     return (int) (wrapper->id == *wrapper_id);
 }
 
-int sprite_wrapper_node(const void* node, const void* id) {
-    struct sprite_wrapper* wrapper = (struct sprite_wrapper*) node;
+int sprite_wrapper_node(const void* data, const void* id) {
+    struct sprite_wrapper* wrapper = (struct sprite_wrapper*) data;
     size_t* wrapper_id = (size_t*) id;
 
     return (int) (wrapper->id == *wrapper_id);
 }
 
-int placement_wrapper_node(const void* node, const void* id) {
-    struct placement_wrapper* wrapper = (struct placement_wrapper*) node;
+int placement_wrapper_node(const void* data, const void* id) {
+    struct placement_wrapper* wrapper = (struct placement_wrapper*) data;
     size_t* wrapper_id = (size_t*) id;
 
     return (int) (wrapper->id == *wrapper_id);
 }
 
-int client_node(const void* node, const void* id) {
-    struct client* wrapper = (struct client*) node;
+int client_node(const void* data, const void* id) {
+    struct client* wrapper = (struct client*) data;
     pid_t* wrapper_id = (pid_t*) id;
 
     return (int) (wrapper->pid == *wrapper_id);
