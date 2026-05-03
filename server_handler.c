@@ -63,6 +63,12 @@ void start(struct system* sys) {
     handle_rpc(MAP, "destroy_sprite 0", fake, sys, ret_val);
     printf("%s\n", ret_val);
 
+    handle_rpc(MAP, "destroy_placement 0", fake, sys, ret_val);
+    printf("%s\n", ret_val);
+
+    handle_rpc(MAP, "destroy_sprite 0", fake, sys, ret_val);
+    printf("%s\n", ret_val);
+
     handle_rpc(MAP, "destroy_canvas 0", fake, sys, ret_val);
     printf("%s\n", ret_val);
 }
@@ -247,7 +253,7 @@ void create_sprite(char** args, struct client* client,
 }
 
 void create_rectangle(char** args, struct client* client,
-struct system* sys, char* ret_val) {
+    struct system* sys, char* ret_val) {
 
     (void) client;
 
@@ -286,7 +292,7 @@ struct system* sys, char* ret_val) {
 }
 
 void create_circle(char** args, struct client* client,
-struct system* sys, char* ret_val) {
+    struct system* sys, char* ret_val) {
 
     (void) client;
 
@@ -353,6 +359,7 @@ void destroy_sprite(char** args, struct client* client,
     }
     // success
     remove_node(sys->sprites, sprite_node);
+    sprintf(ret_val, "0 0");
 }
 
 void place_sprite(char** args, struct client* client,
@@ -418,31 +425,136 @@ void place_sprite(char** args, struct client* client,
 void placement_up(char** args, struct client* client,
     struct system* sys, char* ret_val) {
 
-    return;
+    (void) client;
+
+    size_t placement_id = 0;
+
+    int err = parse_size_t(args[1], &placement_id);
+
+    if (err != 0) {
+        sprintf(ret_val, "-2");
+        return;
+    }
+
+    struct node* placement_node = get_placement(sys->canvases, &placement_id);
+
+    if (placement_node == NULL) {
+        sprintf(ret_val, "-2");
+        return;
+    }
+
+    struct placement_wrapper* placement = placement_node->data;
+    animate_placement_up(placement->obj);
+    sprintf(ret_val, "0");
 }
 
 void placement_down(char** args, struct client* client,
     struct system* sys, char* ret_val) {
 
-    return;
+    (void) client;
+
+    size_t placement_id = 0;
+
+    int err = parse_size_t(args[1], &placement_id);
+
+    if (err != 0) {
+        sprintf(ret_val, "-2");
+        return;
+    }
+
+    struct node* placement_node = get_placement(sys->canvases, &placement_id);
+
+    if (placement_node == NULL) {
+        sprintf(ret_val, "-2");
+        return;
+    }
+
+    struct placement_wrapper* placement = placement_node->data;
+    animate_placement_down(placement->obj);
+    sprintf(ret_val, "0");
 }
 
 void placement_top(char** args, struct client* client,
     struct system* sys, char* ret_val) {
 
-    return;
+    (void) client;
+
+    size_t placement_id = 0;
+
+    int err = parse_size_t(args[1], &placement_id);
+
+    if (err != 0) {
+        sprintf(ret_val, "-2");
+        return;
+    }
+
+    struct node* placement_node = get_placement(sys->canvases, &placement_id);
+
+    if (placement_node == NULL) {
+        sprintf(ret_val, "-2");
+        return;
+    }
+
+    struct placement_wrapper* placement = placement_node->data;
+    animate_placement_top(placement->obj);
+    sprintf(ret_val, "0");
 }
 
 void placement_bottom(char** args, struct client* client,
     struct system* sys, char* ret_val) {
 
-    return;
+    (void) client;
+
+    size_t placement_id = 0;
+
+    int err = parse_size_t(args[1], &placement_id);
+
+    if (err != 0) {
+        sprintf(ret_val, "-2");
+        return;
+    }
+
+    struct node* placement_node = get_placement(sys->canvases, &placement_id);
+
+    if (placement_node == NULL) {
+        sprintf(ret_val, "-2");
+        return;
+    }
+
+    struct placement_wrapper* placement = placement_node->data;
+    animate_placement_bottom(placement->obj);
+    sprintf(ret_val, "0");
 }
 
 void destroy_placement(char** args, struct client* client,
     struct system* sys, char* ret_val) {
 
-    return;
+    (void) client;
+
+    size_t placement_id = 0;
+
+    int err = parse_size_t(args[1], &placement_id);
+
+    if (err != 0) {
+        sprintf(ret_val, "-2");
+        return;
+    }
+
+    struct node* placement_node = get_placement(sys->canvases, &placement_id);
+
+    if (placement_node == NULL) {
+        sprintf(ret_val, "-2");
+        return;
+    }
+
+    struct placement_wrapper* placement = placement_node->data;
+    // delegate to libanimate
+    animate_destroy_placement(placement->obj);
+    // update the linked sprite and canvas
+    (placement->sprite->use_count)--;
+    remove_node(placement->canvas->placements, placement_node);
+
+    sprintf(ret_val, "0");
 }
 
 void set_animation_params(char** args, struct client* client,
