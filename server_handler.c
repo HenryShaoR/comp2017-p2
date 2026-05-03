@@ -43,7 +43,13 @@ void start(struct data_manager* data) {
     struct client* fake = malloc(sizeof(struct client));
     char* ret_val = calloc(MAX_RET_LEN, sizeof(struct client));
 
-    if (fake == NULL || ret_val == NULL) {
+    if (ret_val == NULL) {
+        free(fake);
+        perror("calloc");
+        exit(-1);
+    }
+
+    if (fake == NULL) {
         sprintf(ret_val, "-3");
         return;
     }
@@ -112,21 +118,27 @@ void create_canvas(char** args, struct client* client,
     struct canvas* canvas = animate_create_canvas(height, width, bg_color);
     struct object_wrapper* canvas_wrapper =
         malloc(sizeof(struct object_wrapper));
+    struct linked_list* sprite_id = malloc(sizeof(struct linked_list));
 
-    if (canvas_wrapper == NULL) {
+    if (canvas_wrapper == NULL || sprite_id == NULL) {
+        free(canvas_wrapper);
+        free(sprite_id);
         sprintf(ret_val, "-3");
         return;
     }
 
+    canvas_wrapper->type = CANVAS;
     canvas_wrapper->id = data->canvas_id;
-    canvas_wrapper->obj = canvas;
-    canvas_wrapper->owner = client->pid;
-    canvas_wrapper->shared_to = NULL;
+    canvas_wrapper->data.canvas.obj = canvas;
+    canvas_wrapper->data.canvas.owner_id = client->pid;
+    canvas_wrapper->data.canvas.editor_id = NULL;
+    canvas_wrapper->data.canvas.sprite_id = sprite_id;
+
     (data->canvas_id)++;
 
     append(data->canvas, canvas_wrapper);
 
-    snprintf(ret_val, sizeof(ret_val), "0 %llu",
+    snprintf(ret_val, MAX_RET_LEN, "0 %llu",
         (unsigned long long) canvas_wrapper->id);
 }
 

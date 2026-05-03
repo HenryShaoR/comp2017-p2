@@ -3,6 +3,12 @@
 
 #include <animate/animate.h>
 
+enum wrapper_type {
+    CANVAS,
+    SPRITE,
+    SPRITE_PLACEMENT,
+};
+
 struct node {
     struct node* prev;
     struct node* next;
@@ -20,10 +26,36 @@ struct client {
 };
 
 struct object_wrapper {
+    enum wrapper_type type;
     size_t id;
-    void* obj;
-    pid_t owner;
-    struct linked_list* shared_to;
+
+    union {
+        struct {
+            struct canvas* obj;
+
+            // permissions
+            pid_t owner_id;
+            struct linked_list* editor_id;
+
+            // associations
+            struct linked_list* sprite_id;
+        } canvas;
+
+        struct {
+            struct sprite* obj;
+
+            // associations
+            ssize_t canvas_id;
+            struct linked_list* sprite_placement_id;
+        } sprite;
+
+        struct {
+            struct sprite_placement* obj;
+
+            // associations
+            struct linked_list* sprite_id;
+        } sprite_placement;
+    } data;
 };
 
 struct data_manager {
