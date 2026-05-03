@@ -1,18 +1,23 @@
 #include "server_handler.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include <animate/animate.h>
 
 #include "server_type.h"
 #include "server_utils.h"
 
 struct handler_map {
     char* prefix;
-    char* (*handler) (char** args, struct client* client);
+    void (*handler) (char** args, struct client* client,
+        struct data_manager* data, char* ret_val);
     int arg_count;  // Include the prefix
 };
 
-void start(struct linked_list* clients) {
+void start(struct data_manager* data) {
+
     const struct handler_map MAP[] = {
         {"create_canvas",        create_canvas,        4},
         {"destroy_canvas",       destroy_canvas,       2},
@@ -34,15 +39,16 @@ void start(struct linked_list* clients) {
     };
 }
 
-char* handle_rpc(const struct handler_map* MAP, const char* cmd,
-    struct client* client) {
+void handle_rpc(const struct handler_map* MAP, const char* cmd,
+    struct client* client, struct data_manager* data, char* ret_val) {
 
     for (int i = 0; i < HANDLERS_COUNT; i++) {
         size_t len = strlen(MAP[i].prefix);
         char** args = malloc(sizeof(char*) * MAX_SPLIT);
 
-        if (!args) {
-            return "-3";
+        if (args == NULL) {
+            sprintf(ret_val, "-3");
+            return;
         }
 
         int split_count = split(cmd, args);
@@ -50,88 +56,154 @@ char* handle_rpc(const struct handler_map* MAP, const char* cmd,
         if (split_count == -3) {
             // Strings in args are freed in split()
             free(args);
-            return "-3";
+            sprintf(ret_val, "-3");
+            return;
         }
 
         if (strncmp(args[0], MAP[i].prefix, len) == 0) {
             if (split_count != MAP[i].arg_count) {
                 free_str_arr(args, split_count);
                 free(args);
-                return "-1";
+                sprintf(ret_val, "-1");
+                return;
             }
-            char* status = MAP[i].handler(args, client);
+            MAP[i].handler(args, client, data, ret_val);
             free_str_arr(args, split_count);
             free(args);
-            return status;
         }
     }
-    return "-1";
+    sprintf(ret_val, "-1");
 }
 
-char* create_canvas(char** args, struct client* client) {
-    return NULL;
+void create_canvas(char** args, struct client* client,
+    struct data_manager* data, char* ret_val) {
+
+    size_t height;
+    size_t width;
+    color_t bg_color;
+
+    int err1 = parse_size_t(args[1], &height);
+    int err2 = parse_size_t(args[2], &width);
+    int err3 = parse_color_t(args[3], &bg_color);
+
+    if (err1 == -1 || err2 == -1 || err3 == -1) {
+        sprintf(ret_val, "-1");
+        return;
+    }
+
+    struct canvas* canvas = animate_create_canvas(height, width, bg_color);
+    struct object_wrapper* canvas_wrapper =
+        malloc(sizeof(struct object_wrapper));
+
+    if (canvas_wrapper == NULL) {
+        sprintf(ret_val, "-3");
+        return;
+    }
+
+    canvas_wrapper->id = data->canvas_id;
+    canvas_wrapper->obj = canvas;
+    canvas_wrapper->owner = client->pid;
+    canvas_wrapper->shared_to = NULL;
+    (data->canvas_id)++;
+
+    append(data->canvas, canvas_wrapper);
+
+    snprintf(ret_val, sizeof(ret_val), "0 %llu",
+        (unsigned long long) canvas_wrapper->id);
 }
 
-char* destroy_canvas(char** args, struct client* client) {
-    return NULL;
+void destroy_canvas(char** args, struct client* client,
+    struct data_manager* data, char* ret_val) {
+
+    return;
 }
 
-char* create_sprite(char** args, struct client* client) {
-    return NULL;
+void create_sprite(char** args, struct client* client,
+    struct data_manager* data, char* ret_val) {
+
+    return;
 }
 
-char* create_rectangle(char** args, struct client* client) {
-    return NULL;
+void create_rectangle(char** args, struct client* client,
+    struct data_manager* data, char* ret_val) {
+
+    return;
 }
 
-char* create_circle(char** args, struct client* client) {
-    return NULL;
+void create_circle(char** args, struct client* client,
+    struct data_manager* data, char* ret_val) {
+
+    return;
 }
 
-char* destroy_sprite(char** args, struct client* client) {
-    return NULL;
+void destroy_sprite(char** args, struct client* client,
+    struct data_manager* data, char* ret_val) {
+
+    return;
 }
 
-char* place_sprite(char** args, struct client* client) {
-    return NULL;
+void place_sprite(char** args, struct client* client,
+    struct data_manager* data, char* ret_val) {
+
+    return;
 }
 
-char* placement_up(char** args, struct client* client) {
-    return NULL;
+void placement_up(char** args, struct client* client,
+    struct data_manager* data, char* ret_val) {
+
+    return;
 }
 
-char* placement_down(char** args, struct client* client) {
-    return NULL;
+void placement_down(char** args, struct client* client,
+    struct data_manager* data, char* ret_val) {
+
+    return;
 }
 
-char* placement_top(char** args, struct client* client) {
-    return NULL;
+void placement_top(char** args, struct client* client,
+    struct data_manager* data, char* ret_val) {
+
+    return;
 }
 
-char* placement_bottom(char** args, struct client* client) {
-    return NULL;
+void placement_bottom(char** args, struct client* client,
+    struct data_manager* data, char* ret_val) {
+
+    return;
 }
 
-char* destroy_placement(char** args, struct client* client) {
-    return NULL;
+void destroy_placement(char** args, struct client* client,
+    struct data_manager* data, char* ret_val) {
+
+    return;
 }
 
-char* set_animation_params(char** args, struct client* client) {
-    return NULL;
+void set_animation_params(char** args, struct client* client,
+    struct data_manager* data, char* ret_val) {
+
+    return;
 }
 
-char* disconnect(char** args, struct client* client) {
-    return NULL;
+void disconnect(char** args, struct client* client,
+    struct data_manager* data, char* ret_val) {
+
+    return;
 }
 
-char* generate(char** args, struct client* client) {
-    return NULL;
+void generate(char** args, struct client* client,
+    struct data_manager* data, char* ret_val) {
+
+    return;
 }
 
-char* share_canvas(char** args, struct client* client) {
-    return NULL;
+void share_canvas(char** args, struct client* client,
+    struct data_manager* data, char* ret_val) {
+
+    return;
 }
 
-char* barrier(char** args, struct client* client) {
-    return NULL;
+void barrier(char** args, struct client* client,
+    struct data_manager* data, char* ret_val) {
+
+    return;
 }

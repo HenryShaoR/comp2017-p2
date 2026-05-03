@@ -7,27 +7,44 @@
 
 struct handler_map;
 
-void start();
+void start(struct data_manager* data);
 
-char* handle_rpc(const struct handler_map* MAP, const char* cmd,
-    struct client* client);
+void handle_rpc(const struct handler_map* MAP, const char* cmd,
+    struct client* client, struct data_manager* data, char* ret_val);
 
-char* create_canvas(char** args, struct client* client);
-char* destroy_canvas(char** args, struct client* client);
-char* create_sprite(char** args, struct client* client);
-char* create_rectangle(char** args, struct client* client);
-char* create_circle(char** args, struct client* client);
-char* destroy_sprite(char** args, struct client* client);
-char* place_sprite(char** args, struct client* client);
-char* placement_up(char** args, struct client* client);
-char* placement_down(char** args, struct client* client);
-char* placement_top(char** args, struct client* client);
-char* placement_bottom(char** args, struct client* client);
-char* destroy_placement(char** args, struct client* client);
-char* set_animation_params(char** args, struct client* client);
-char* disconnect(char** args, struct client* client);
-char* generate(char** args, struct client* client);
-char* share_canvas(char** args, struct client* client);
-char* barrier(char** args, struct client* client);
+void create_canvas(char** args, struct client* client,
+    struct data_manager* data, char* ret_val);
+void destroy_canvas(char** args, struct client* client,
+    struct data_manager* data, char* ret_val);
+void create_sprite(char** args, struct client* client,
+    struct data_manager* data, char* ret_val);
+void create_rectangle(char** args, struct client* client,
+    struct data_manager* data, char* ret_val);
+void create_circle(char** args, struct client* client,
+    struct data_manager* data, char* ret_val);
+void destroy_sprite(char** args, struct client* client,
+    struct data_manager* data, char* ret_val);
+void place_sprite(char** args, struct client* client,
+    struct data_manager* data, char* ret_val);
+void placement_up(char** args, struct client* client,
+    struct data_manager* data, char* ret_val);
+void placement_down(char** args, struct client* client,
+    struct data_manager* data, char* ret_val);
+void placement_top(char** args, struct client* client,
+    struct data_manager* data, char* ret_val);
+void placement_bottom(char** args, struct client* client,
+    struct data_manager* data, char* ret_val);
+void destroy_placement(char** args, struct client* client,
+    struct data_manager* data, char* ret_val);
+void set_animation_params(char** args, struct client* client,
+    struct data_manager* data, char* ret_val);
+void disconnect(char** args, struct client* client,
+    struct data_manager* data, char* ret_val);
+void generate(char** args, struct client* client,
+    struct data_manager* data, char* ret_val);
+void share_canvas(char** args, struct client* client,
+    struct data_manager* data, char* ret_val);
+void barrier(char** args, struct client* client,
+    struct data_manager* data, char* ret_val);
 
 #endif //SERVER_HANDLER_H
