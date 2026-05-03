@@ -11,14 +11,7 @@
 
 #define MAX_RET_LEN (100)
 
-struct handler_map {
-    char* prefix;
-    void (*handler) (char** args, struct client* client,
-        struct data_manager* data, char* ret_val);
-    int arg_count;  // Include the prefix
-};
-
-void start(struct data_manager* data) {
+void start(struct system* sys) {
 
     const struct handler_map MAP[] = {
         {"create_canvas",        create_canvas,        4},
@@ -55,15 +48,17 @@ void start(struct data_manager* data) {
     }
 
     fake->pid = 123;
-    append(data -> clients, fake);
+    append(sys->clients, fake);
 
-    handle_rpc(MAP, "create_canvas 100 100 0", fake, data, ret_val);
+    handle_rpc(MAP, "create_canvas 100 100 0", fake, sys, ret_val);
+    printf("%s\n", ret_val);
 
+    handle_rpc(MAP, "destroy_canvas 0", fake, sys, ret_val);
     printf("%s\n", ret_val);
 }
 
 void handle_rpc(const struct handler_map* MAP, const char* cmd,
-    struct client* client, struct data_manager* data, char* ret_val) {
+    struct client* client, struct system* sys, char* ret_val) {
 
     for (int i = 0; i < HANDLERS_COUNT; i++) {
         size_t len = strlen(MAP[i].prefix);
@@ -90,7 +85,7 @@ void handle_rpc(const struct handler_map* MAP, const char* cmd,
                 sprintf(ret_val, "-1");
                 return;
             }
-            MAP[i].handler(args, client, data, ret_val);
+            MAP[i].handler(args, client, sys, ret_val);
             free_str_arr(args, split_count);
             free(args);
             return;
@@ -100,11 +95,11 @@ void handle_rpc(const struct handler_map* MAP, const char* cmd,
 }
 
 void create_canvas(char** args, struct client* client,
-    struct data_manager* data, char* ret_val) {
+    struct system* sys, char* ret_val) {
 
-    size_t height;
-    size_t width;
-    color_t bg_color;
+    size_t height = 0;
+    size_t width = 0;
+    color_t bg_color = 0;
 
     int err1 = parse_size_t(args[1], &height);
     int err2 = parse_size_t(args[2], &width);
@@ -116,124 +111,178 @@ void create_canvas(char** args, struct client* client,
     }
 
     struct canvas* canvas = animate_create_canvas(height, width, bg_color);
-    struct object_wrapper* canvas_wrapper =
-        malloc(sizeof(struct object_wrapper));
-    struct linked_list* sprite_id = malloc(sizeof(struct linked_list));
+    struct canvas_wrapper* canvas_wrapper =
+        malloc(sizeof(struct canvas_wrapper));
+    struct linked_list* editors = new_list();
+    struct linked_list* placements = new_list();
 
-    if (canvas_wrapper == NULL || sprite_id == NULL) {
+    if (canvas_wrapper == NULL || editors == NULL || placements == NULL) {
         free(canvas_wrapper);
-        free(sprite_id);
+        free(editors);
+        free(placements);
         sprintf(ret_val, "-3");
         return;
     }
 
-    canvas_wrapper->type = CANVAS;
-    canvas_wrapper->id = data->canvas_id;
-    canvas_wrapper->data.canvas.obj = canvas;
-    canvas_wrapper->data.canvas.owner_id = client->pid;
-    canvas_wrapper->data.canvas.editor_id = NULL;
-    canvas_wrapper->data.canvas.sprite_id = sprite_id;
+    canvas_wrapper->id = sys->canvas_id;
+    canvas_wrapper->obj = canvas;
+    canvas_wrapper->owner_id = client->pid;
+    canvas_wrapper->editor_id = editors;
+    canvas_wrapper->placements = placements;
 
-    (data->canvas_id)++;
+    (sys->canvas_id)++;
 
-    append(data->canvas, canvas_wrapper);
+    append(sys->canvases, canvas_wrapper);
 
     snprintf(ret_val, MAX_RET_LEN, "0 %llu",
         (unsigned long long) canvas_wrapper->id);
 }
 
 void destroy_canvas(char** args, struct client* client,
-    struct data_manager* data, char* ret_val) {
+    struct system* sys, char* ret_val) {
 
-    return;
+    size_t canvas_id = 0;
+
+    int err = parse_size_t(args[1], &canvas_id);
+
+    if (err == -3) {
+        sprintf(ret_val, "-1");
+        return;
+    }
+
+    struct node* canvas_node =
+        get(canvas_wrapper_node, sys->canvases, &canvas_id);
+    struct canvas_wrapper* canvas = canvas_node->data;
+
+    printf("  %d %d\n", canvas->owner_id, client->pid);
+
+    if (canvas->owner_id != client->pid &&
+        get(client_node, canvas->editor_id, &(client->pid)) == NULL) {
+        // Assume everyone has access can delete the canvas.
+        // Auth check failed
+        sprintf(ret_val, "-2");
+        return;
+    }
+
+    int active_usage = canvas->editor_id->size;
+    if (canvas->owner_id != -1) active_usage++;
+
+    printf("  %d %d\n", active_usage, canvas->editor_id->size);
+
+    if (active_usage > 1) {
+        // Other users are still using
+        sprintf(ret_val, "-2");
+        return;
+    }
+
+    struct linked_list* placements = canvas->placements;
+    struct node* curr_placement_node = placements->head;
+
+    while (curr_placement_node != NULL) {
+        // traverse all placements on the canvas
+        struct placement_wrapper* curr_placement = curr_placement_node->data;
+        // decrease the use count of the sprite by 1
+        (curr_placement->sprite->use_count)--;
+        // delegate to libanimate
+        animate_destroy_placement(curr_placement->obj);
+    }
+    // delegate to libanimate
+    animate_destroy_canvas(canvas->obj);
+
+    remove_node(sys->canvases, canvas_node);
+
+    free_list(placements);
+    free_list(canvas->editor_id);
+    free(canvas);
+    sprintf(ret_val, "0");
 }
 
 void create_sprite(char** args, struct client* client,
-    struct data_manager* data, char* ret_val) {
+    struct system* sys, char* ret_val) {
 
     return;
 }
 
 void create_rectangle(char** args, struct client* client,
-    struct data_manager* data, char* ret_val) {
+    struct system* sys, char* ret_val) {
 
     return;
 }
 
 void create_circle(char** args, struct client* client,
-    struct data_manager* data, char* ret_val) {
+    struct system* sys, char* ret_val) {
 
     return;
 }
 
 void destroy_sprite(char** args, struct client* client,
-    struct data_manager* data, char* ret_val) {
+    struct system* sys, char* ret_val) {
 
     return;
 }
 
 void place_sprite(char** args, struct client* client,
-    struct data_manager* data, char* ret_val) {
+    struct system* sys, char* ret_val) {
 
     return;
 }
 
 void placement_up(char** args, struct client* client,
-    struct data_manager* data, char* ret_val) {
+    struct system* sys, char* ret_val) {
 
     return;
 }
 
 void placement_down(char** args, struct client* client,
-    struct data_manager* data, char* ret_val) {
+    struct system* sys, char* ret_val) {
 
     return;
 }
 
 void placement_top(char** args, struct client* client,
-    struct data_manager* data, char* ret_val) {
+    struct system* sys, char* ret_val) {
 
     return;
 }
 
 void placement_bottom(char** args, struct client* client,
-    struct data_manager* data, char* ret_val) {
+    struct system* sys, char* ret_val) {
 
     return;
 }
 
 void destroy_placement(char** args, struct client* client,
-    struct data_manager* data, char* ret_val) {
+    struct system* sys, char* ret_val) {
 
     return;
 }
 
 void set_animation_params(char** args, struct client* client,
-    struct data_manager* data, char* ret_val) {
+    struct system* sys, char* ret_val) {
 
     return;
 }
 
 void disconnect(char** args, struct client* client,
-    struct data_manager* data, char* ret_val) {
+    struct system* sys, char* ret_val) {
 
     return;
 }
 
 void generate(char** args, struct client* client,
-    struct data_manager* data, char* ret_val) {
+    struct system* sys, char* ret_val) {
 
     return;
 }
 
 void share_canvas(char** args, struct client* client,
-    struct data_manager* data, char* ret_val) {
+    struct system* sys, char* ret_val) {
 
     return;
 }
 
 void barrier(char** args, struct client* client,
-    struct data_manager* data, char* ret_val) {
+    struct system* sys, char* ret_val) {
 
     return;
 }

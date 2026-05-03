@@ -10,22 +10,31 @@
 // functions have at most 5 arguments. >= 6 can be treated as the same.
 #define MAX_SPLIT (6)
 
+// Function prototype for comparing an element and its ID
+
+typedef int (*cmp) (const void* node, const void* id);
+
 // Linked List Utils
 
+struct linked_list* new_list();
 int insert(struct linked_list* list, struct node* after, void* new_data);
 int append(struct linked_list* list, void* new_data);
 void remove_node(struct linked_list* list, struct node* node);
-struct client* get_client(const struct linked_list* list, const pid_t pid);
-struct object_wrapper* get_object(const struct linked_list* list,
-    const size_t id);
-struct node* get_client_node(const struct linked_list* list, const pid_t pid);
-struct node* get_object_node(const struct linked_list* list, const size_t id);
+struct node* get(cmp fn, const struct linked_list* list, const void* id);
+void free_list_nodes(struct linked_list* list);
 void free_list(struct linked_list* list);
+
+// Concrete cmp functions
+
+int canvas_wrapper_node(const void* node, const void* id);
+int sprite_wrapper_node(const void* node, const void* id);
+int placement_wrapper_node(const void* node, const void* id);
+int client_node(const void* node, const void* id);
 
 // Parsers
 
 int split(const char* str, char** ret);
-void free_str_arr(char** arr, const int len);
+void free_str_arr(char** arr, int len);
 int parse_color_t(const char* str, color_t* ret);
 int parse_size_t(const char* str, size_t* ret);
 int parse_ssize_t(const char* str, ssize_t* ret);
