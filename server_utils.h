@@ -38,5 +38,6 @@ void free_str_arr(char** arr, int len);
 int parse_color_t(const char* str, color_t* ret);
 int parse_size_t(const char* str, size_t* ret);
 int parse_ssize_t(const char* str, ssize_t* ret);
+int parse_bool(const char* str, bool* ret);
 
 #endif //SERVER_UTILS_H

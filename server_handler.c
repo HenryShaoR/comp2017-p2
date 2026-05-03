@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <animate/animate.h>
 
@@ -105,8 +106,8 @@ void create_canvas(char** args, struct client* client,
     int err2 = parse_size_t(args[2], &width);
     int err3 = parse_color_t(args[3], &bg_color);
 
-    if (err1 == -1 || err2 == -1 || err3 == -1) {
-        sprintf(ret_val, "-1");
+    if (err1 != 0 || err2 != 0 || err3 != 0) {
+        sprintf(ret_val, "-2");
         return;
     }
 
@@ -146,12 +147,18 @@ void destroy_canvas(char** args, struct client* client,
     int err = parse_size_t(args[1], &canvas_id);
 
     if (err == -3) {
-        sprintf(ret_val, "-1");
+        sprintf(ret_val, "-2");
         return;
     }
 
     struct node* canvas_node =
         get(canvas_wrapper_node, sys->canvases, &canvas_id);
+
+    if (canvas_node == NULL) {
+        sprintf(ret_val, "-2");
+        return;
+    }
+
     struct canvas_wrapper* canvas = canvas_node->data;
 
     printf("  %d %d\n", canvas->owner_id, client->pid);
@@ -200,25 +207,122 @@ void destroy_canvas(char** args, struct client* client,
 void create_sprite(char** args, struct client* client,
     struct system* sys, char* ret_val) {
 
-    return;
+    (void) client;
+
+    char* filepath = args[1];
+    if (access(filepath, F_OK) != 0) {
+        sprintf(ret_val, "-2");
+        return;
+    }
+
+    struct sprite* sprite = animate_create_sprite(filepath);
+    struct sprite_wrapper* sprite_wrapper =
+        malloc(sizeof(struct sprite_wrapper));
+
+    sprite_wrapper->id = sys->sprite_id;
+    sprite_wrapper->obj = sprite;
+    sprite_wrapper->use_count = 0;
+
+    (sys->sprite_id)++;
+    append(sys->sprites, sprite_wrapper);
+    sprintf(ret_val, "0 %lu", sprite_wrapper->id);
 }
 
 void create_rectangle(char** args, struct client* client,
-    struct system* sys, char* ret_val) {
+struct system* sys, char* ret_val) {
 
-    return;
+    (void) client;
+
+    size_t width = 0;
+    size_t height = 0;
+    color_t c = 0;
+    bool filled = 0;
+
+    int err1 = parse_size_t(args[1], &width);
+    int err2 = parse_size_t(args[2], &height);
+    int err3 = parse_color_t(args[3], &c);
+    int err4 = parse_bool(args[4], &filled);
+
+    if (err1 != 0 && err2 != 0 && err3 != 0 && err4 != 0) {
+        sprintf(ret_val, "-2");
+        return;
+    }
+
+    struct sprite* sprite = animate_create_rectangle(width, height, c, filled);
+    struct sprite_wrapper* sprite_wrapper =
+        malloc(sizeof(struct sprite_wrapper));
+
+    sprite_wrapper->id = sys->sprite_id;
+    sprite_wrapper->obj = sprite;
+    sprite_wrapper->use_count = 0;
+
+    (sys->sprite_id)++;
+    append(sys->sprites, sprite_wrapper);
+    sprintf(ret_val, "0 %lu", sprite_wrapper->id);
 }
 
 void create_circle(char** args, struct client* client,
-    struct system* sys, char* ret_val) {
+struct system* sys, char* ret_val) {
 
-    return;
+    (void) client;
+
+    size_t radius = 0;
+    color_t c = 0;
+    bool filled = 0;
+
+    int err1 = parse_size_t(args[1], &radius);
+    int err2 = parse_color_t(args[3], &c);
+    int err3 = parse_bool(args[4], &filled);
+
+    if (err1 != 0 && err2 != 0 && err3 != 0) {
+        sprintf(ret_val, "-2");
+        return;
+    }
+
+    struct sprite* sprite = animate_create_circle(radius, c, filled);
+    struct sprite_wrapper* sprite_wrapper =
+        malloc(sizeof(struct sprite_wrapper));
+
+    sprite_wrapper->id = sys->sprite_id;
+    sprite_wrapper->obj = sprite;
+    sprite_wrapper->use_count = 0;
+
+    (sys->sprite_id)++;
+    append(sys->sprites, sprite_wrapper);
+    sprintf(ret_val, "0 %lu", sprite_wrapper->id);
 }
 
 void destroy_sprite(char** args, struct client* client,
     struct system* sys, char* ret_val) {
 
-    return;
+    (void) client;
+
+    size_t sprite_id = 0;
+
+    int err = parse_size_t(args[1], &sprite_id);
+
+    if (err == -3) {
+        sprintf(ret_val, "-2");
+        return;
+    }
+
+    struct node* sprite_node =
+        get(sprite_wrapper_node, sys->sprites, &sprite_id);
+
+    if (sprite_node == NULL) {
+        sprintf(ret_val, "-2");
+        return;
+    }
+
+    struct sprite_wrapper* sprite_wrapper = sprite_node->data;
+
+    if (animate_destroy_sprite(sprite_wrapper->obj)) {
+        // error
+        sprintf(ret_val, "0 1");
+        return;
+    }
+    // success
+    remove_node(sys->sprites, sprite_node);
 }
 
 void place_sprite(char** args, struct client* client,

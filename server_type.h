@@ -62,10 +62,10 @@ struct placement_wrapper {
 struct system {
     struct linked_list* clients;      // linked_list<client>
     struct linked_list* canvases;     // linked_list<canvas_wrapper>
-    struct linked_list* sprites;      // linked_list<canvas_wrapper>
+    struct linked_list* sprites;      // linked_list<sprite_wrapper>
     size_t canvas_id;
-    size_t sprites_id;
-    size_t sprite_placements_id;
+    size_t sprite_id;
+    size_t sprite_placement_id;
 };
 
 #endif //SERVER_TYPE_H

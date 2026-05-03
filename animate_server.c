@@ -20,8 +20,8 @@ int main(int argc, char** argv, char** envp) {
     sys -> canvases = canvases;
     sys -> canvas_id = 0;
     sys -> sprites = sprites;
-    sys -> sprites_id = 0;
-    sys -> sprite_placements_id = 0;
+    sys -> sprite_id = 0;
+    sys -> sprite_placement_id = 0;
 
     start(sys);
 
