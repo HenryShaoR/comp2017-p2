@@ -21,6 +21,8 @@ int insert(struct linked_list* list, struct node* after, void* new_data);
 int append(struct linked_list* list, void* new_data);
 void remove_node(struct linked_list* list, struct node* node);
 struct node* get(cmp fn, const struct linked_list* list, const void* id);
+struct node* get_placement(const struct linked_list* canvases,
+    const size_t* id);
 void free_list_nodes(struct linked_list* list);
 void free_list(struct linked_list* list);
 

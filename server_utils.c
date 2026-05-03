@@ -90,6 +90,28 @@ struct node* get(const cmp fn, const struct linked_list* list, const void* id) {
 
 }
 
+struct node* get_placement(const struct linked_list* canvases,
+    const size_t* id) {
+
+    if (canvases == NULL) {
+        return NULL;
+    }
+
+    struct node* curr = canvases->head;
+    while (curr != NULL) {
+        struct canvas_wrapper* canvas = curr->data;
+        struct node* placement =
+            get(placement_wrapper_node, canvas->placements, id);
+
+        if (placement != NULL) {
+            return placement;
+        }
+        curr = curr->next;
+    }
+    return NULL;
+
+}
+
 void free_list_nodes(struct linked_list* list) {
     if (list == NULL) {
         return;
