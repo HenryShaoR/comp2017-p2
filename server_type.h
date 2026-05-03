@@ -7,6 +7,16 @@ enum wrapper_type {
     CANVAS,
     SPRITE,
     SPRITE_PLACEMENT,
+    PID_T,
+    SIZE_T
+};
+
+// Wrappers
+struct canvas_wrapper;
+struct sprite_wrapper;
+struct placement_wrapper;
+struct pid_wrapper {
+    pid_t pid;
 };
 
 struct node {
@@ -25,46 +35,36 @@ struct client {
     pid_t pid;
 };
 
-struct object_wrapper {
-    enum wrapper_type type;
+struct canvas_wrapper {
     size_t id;
+    struct canvas* obj;
 
-    union {
-        struct {
-            struct canvas* obj;
-
-            // permissions
-            pid_t owner_id;
-            struct linked_list* editor_id;
-
-            // associations
-            struct linked_list* sprite_id;
-        } canvas;
-
-        struct {
-            struct sprite* obj;
-
-            // associations
-            ssize_t canvas_id;
-            struct linked_list* sprite_placement_id;
-        } sprite;
-
-        struct {
-            struct sprite_placement* obj;
-
-            // associations
-            struct linked_list* sprite_id;
-        } sprite_placement;
-    } data;
+    pid_t owner_id;
+    struct linked_list* editor_id;    // linked_list<pid_wrapper>
+    struct linked_list* placements;   // linked_list<placement_wrapper>
 };
 
-struct data_manager {
-    struct linked_list* clients;
-    struct linked_list* canvas;
+struct sprite_wrapper {
+    size_t id;
+    struct sprite* obj;
+
+    size_t use_count;
+};
+
+struct placement_wrapper {
+    size_t id;
+    struct sprite_placement* obj;
+
+    struct canvas_wrapper* canvas;
+    struct sprite_wrapper* sprite;
+};
+
+struct system {
+    struct linked_list* clients;      // linked_list<client>
+    struct linked_list* canvases;     // linked_list<canvas_wrapper>
+    struct linked_list* sprites;      // linked_list<canvas_wrapper>
     size_t canvas_id;
-    struct linked_list* sprites;
     size_t sprites_id;
-    struct linked_list* sprite_placements;
     size_t sprite_placements_id;
 };
 

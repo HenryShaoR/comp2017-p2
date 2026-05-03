@@ -2,3 +2,4 @@
 /.idea
 animate_client
 animate_server
+.DS_Store

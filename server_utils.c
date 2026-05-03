@@ -11,6 +11,17 @@
 
 // Linked List Utils
 
+struct linked_list* new_list() {
+    struct linked_list* list = malloc(sizeof(struct linked_list));
+    if (list == NULL) {
+        return NULL;
+    }
+    list->head = NULL;
+    list->tail = NULL;
+    list->size = 0;
+    return list;
+}
+
 int insert(struct linked_list* list, struct node* after, void* new_data) {
     struct node* new_node = malloc(sizeof(struct node));
     if (!new_node) {
@@ -34,6 +45,7 @@ int insert(struct linked_list* list, struct node* after, void* new_data) {
         list->tail = new_node;
     }
 
+    (list->size)++;
     return 0;
 }
 
@@ -58,77 +70,27 @@ void remove_node(struct linked_list* list, struct node* node) {
         list->tail = node->prev;
     }
 
+    (list->size)--;
     free(node);
 }
 
-struct client* get_client(const struct linked_list* list, const pid_t pid) {
+struct node* get(const cmp fn, const struct linked_list* list, const void* id) {
     if (list == NULL) {
         return NULL;
     }
 
     struct node* curr = list->head;
     while (curr != NULL) {
-        struct client* client = (struct client*)curr->data;
-        if (client->pid == pid) {
-            return client;
-        }
-        curr = curr->next;
-    }
-    return NULL;
-}
-
-struct object_wrapper* get_object(const struct linked_list* list,
-                                  const size_t id) {
-    if (list == NULL) {
-        return NULL;
-    }
-
-    struct node* curr = list->head;
-    while (curr != NULL) {
-        struct object_wrapper* object_wrapper =
-            (struct object_wrapper*)curr->data;
-        if (object_wrapper->id == id) {
-            return object_wrapper;
-        }
-        curr = curr->next;
-    }
-    return NULL;
-}
-
-struct node* get_client_node(const struct linked_list* list, const pid_t pid) {
-    if (list == NULL) {
-        return NULL;
-    }
-
-    struct node* curr = list->head;
-    while (curr != NULL) {
-        struct client* client = (struct client*) curr->data;
-        if (client->pid == pid) {
+        if (fn(curr, id)) {
             return curr;
         }
         curr = curr->next;
     }
     return NULL;
+
 }
 
-struct node* get_object_node(const struct linked_list* list, const size_t id) {
-    if (list == NULL) {
-        return NULL;
-    }
-
-    struct node* curr = list->head;
-    while (curr != NULL) {
-        struct object_wrapper* object_wrapper =
-            (struct object_wrapper*)curr->data;
-        if (object_wrapper->id == id) {
-            return curr;
-        }
-        curr = curr->next;
-    }
-    return NULL;
-}
-
-void free_list(struct linked_list* list) {
+void free_list_nodes(struct linked_list* list) {
     if (list == NULL) {
         return;
     }
@@ -141,6 +103,52 @@ void free_list(struct linked_list* list) {
     }
 
     free(list);
+}
+
+void free_list(struct linked_list* list) {
+    if (list == NULL) {
+        return;
+    }
+
+    struct node* curr = list->head;
+    while (curr != NULL) {
+        struct node* next = curr->next;
+        free(curr->data);
+        remove_node(list, curr);
+        curr = next;
+    }
+
+    free(list);
+}
+
+// Concrete cmp functions
+
+int canvas_wrapper_node(const void* node, const void* id) {
+    struct canvas_wrapper* wrapper = (struct canvas_wrapper*) node;
+    size_t* wrapper_id = (size_t*) id;
+
+    return (int) (wrapper->id == *wrapper_id);
+}
+
+int sprite_wrapper_node(const void* node, const void* id) {
+    struct sprite_wrapper* wrapper = (struct sprite_wrapper*) node;
+    size_t* wrapper_id = (size_t*) id;
+
+    return (int) (wrapper->id == *wrapper_id);
+}
+
+int placement_wrapper_node(const void* node, const void* id) {
+    struct placement_wrapper* wrapper = (struct placement_wrapper*) node;
+    size_t* wrapper_id = (size_t*) id;
+
+    return (int) (wrapper->id == *wrapper_id);
+}
+
+int client_node(const void* node, const void* id) {
+    struct client* wrapper = (struct client*) node;
+    pid_t* wrapper_id = (pid_t*) id;
+
+    return (int) (wrapper->pid == *wrapper_id);
 }
 
 // Parsers
