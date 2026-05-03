@@ -21,7 +21,7 @@ int main(int argc, char** argv, char** envp) {
     sys -> canvas_id = 0;
     sys -> sprites = sprites;
     sys -> sprite_id = 0;
-    sys -> sprite_placement_id = 0;
+    sys -> placement_id = 0;
 
     start(sys);
 
