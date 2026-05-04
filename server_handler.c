@@ -42,7 +42,6 @@ void handle_rpc(const struct handler_map* MAP, const char* cmd,
     struct client* client, struct system* sys, char** ret_val) {
 
     for (int i = 0; i < HANDLERS_COUNT; i++) {
-        size_t len = strlen(MAP[i].prefix);
         char** args = malloc(sizeof(char*) * MAX_SPLIT);
 
         if (args == NULL) {
@@ -59,8 +58,16 @@ void handle_rpc(const struct handler_map* MAP, const char* cmd,
             return;
         }
 
-        if (strncmp(args[0], MAP[i].prefix, len) == 0) {
+        if (strcmp(args[0], MAP[i].prefix) == 0) {
             if (split_count != MAP[i].arg_count) {
+                free_str_arr(args, split_count);
+                free(args);
+                asprintf(ret_val, "-1");
+                return;
+            }
+            if ((strcmp(args[0], "Login") == 0) ^ (client->username != NULL)) {
+                // user not logged in and performs operation
+                // or user logged in and tries to log in again
                 free_str_arr(args, split_count);
                 free(args);
                 asprintf(ret_val, "-1");
@@ -619,16 +626,6 @@ void login(char** args, struct client* client,
     struct system* sys, char** ret_val) {
 
     (void) sys;
-
-    if (client == NULL) {
-        asprintf(ret_val, "-3");
-        return;
-    }
-
-    if (client->username != NULL) {
-        asprintf(ret_val, "-1");
-        return;
-    }
 
     FILE *fp = fopen("users.txt", "r");
     if (fp == NULL) {
