@@ -71,6 +71,7 @@ struct system {
     size_t placement_id;
     char** envp;
     pthread_t* threads;
+    size_t pool_size;
 };
 
 #endif //SERVER_TYPE_H
