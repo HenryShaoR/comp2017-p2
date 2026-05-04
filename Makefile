@@ -15,7 +15,7 @@ libanimate:
 animate_server: animate_server.c server_handler.c server_utils.c | libanimate
 	gcc $(CFLAGS) $^ -I libanimate/include -Llibanimate/lib -lanimate -o $@
 
-animate_client: animate_client.c
+animate_client: animate_client.c client_utils.c
 	gcc $(CFLAGS) $^ -o $@
 
 clean:

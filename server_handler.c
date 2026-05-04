@@ -32,94 +32,97 @@ void start(struct system* sys) {
 
     char* ret_val;
 
-    // TODO: register a user to be implemented in login
+    (void) sys;
+    (void) ret_val;
 
-    struct client* fake = malloc(sizeof(struct client));
-
-    if (fake == NULL) {
-        exit(1);
-    }
-    
-    fake->pid = 123;
-    char* c2s;
-    char* s2c;
-    asprintf(&c2s, "FIFO_C2S_%lld", (long long) fake->pid);
-    asprintf(&s2c, "FIFO_S2C_%lld", (long long) fake->pid);
-    fake->c2s = c2s;
-    fake->s2c = s2c;
-    fake->username = "fake user";
-    int err = append(sys->clients, fake);
-    
-    if (err != 0) {
-        exit(1);
-    }
-
-    // end user registration
-
-    handle_rpc(MAP, "create_canvas 100 100 0", fake, sys, &ret_val);
-    printf("%s\n", ret_val);  // 0 0
-    free(ret_val);
-    ret_val = NULL;
-
-    handle_rpc(MAP, "create_rectangle 50 50 0 0", fake, sys, &ret_val);
-    printf("%s\n", ret_val);  // 0 0
-    free(ret_val);
-    ret_val = NULL;
-
-    handle_rpc(MAP, "place_sprite 0 0 25 25", fake, sys, &ret_val);
-    printf("%s\n", ret_val);  // 0 0
-    free(ret_val);
-    ret_val = NULL;
-
-    handle_rpc(MAP, "destroy_sprite 0", fake, sys, &ret_val);
-    printf("%s\n", ret_val);  // 0 1 - in use
-    free(ret_val);
-    ret_val = NULL;
-
-    handle_rpc(MAP, "set_animation_params 0 -10 -10 5 5", fake, sys, &ret_val);
-    printf("%s\n", ret_val);  // 0
-    free(ret_val);
-    ret_val = NULL;
-
-    handle_rpc(MAP, "destroy_placement 0", fake, sys, &ret_val);
-    printf("%s\n", ret_val);  // 0
-    free(ret_val);
-    ret_val = NULL;
-
-    handle_rpc(MAP, "destroy_placement 0", fake, sys, &ret_val);
-    printf("%s\n", ret_val);  // -2 - placement already destroyed
-    free(ret_val);
-    ret_val = NULL;
-
-    handle_rpc(MAP, "set_animation_params 0 -10 -10 5 5", fake, sys, &ret_val);
-    printf("%s\n", ret_val);  // -2 - placement already destroyed
-    free(ret_val);
-    ret_val = NULL;
-
-    handle_rpc(MAP, "destroy_sprite 0", fake, sys, &ret_val);
-    printf("%s\n", ret_val);  // 0 0
-    free(ret_val);
-    ret_val = NULL;
-
-    handle_rpc(MAP, "destroy_sprite 0", fake, sys, &ret_val);
-    printf("%s\n", ret_val);  // -2 - placement already destroyed
-    free(ret_val);
-    ret_val = NULL;
-
-    handle_rpc(MAP, "destroy_canvas 0", fake, sys, &ret_val);
-    printf("%s\n", ret_val);  // 0
-    free(ret_val);
-    ret_val = NULL;
-
-    handle_rpc(MAP, "Disconnect", fake, sys, &ret_val);
-    printf("%s\n", ret_val);  // 0
-    free(ret_val);
-    ret_val = NULL;
-    
-    handle_rpc(MAP, "Disconnect", fake, sys, &ret_val);
-    printf("%s\n", ret_val);  // -3 - unexpected: disconnect again
-    free(ret_val);
-    ret_val = NULL;
+    // // TODO: register a user to be implemented in login
+    //
+    // struct client* fake = malloc(sizeof(struct client));
+    //
+    // if (fake == NULL) {
+    //     exit(1);
+    // }
+    //
+    // fake->pid = 123;
+    // char* c2s;
+    // char* s2c;
+    // asprintf(&c2s, "FIFO_C2S_%lld", (long long) fake->pid);
+    // asprintf(&s2c, "FIFO_S2C_%lld", (long long) fake->pid);
+    // fake->c2s = c2s;
+    // fake->s2c = s2c;
+    // fake->username = "fake user";
+    // int err = append(sys->clients, fake);
+    //
+    // if (err != 0) {
+    //     exit(1);
+    // }
+    //
+    // // end user registration
+    //
+    // handle_rpc(MAP, "create_canvas 100 100 0", fake, sys, &ret_val);
+    // printf("%s\n", ret_val);  // 0 0
+    // free(ret_val);
+    // ret_val = NULL;
+    //
+    // handle_rpc(MAP, "create_rectangle 50 50 0 0", fake, sys, &ret_val);
+    // printf("%s\n", ret_val);  // 0 0
+    // free(ret_val);
+    // ret_val = NULL;
+    //
+    // handle_rpc(MAP, "place_sprite 0 0 25 25", fake, sys, &ret_val);
+    // printf("%s\n", ret_val);  // 0 0
+    // free(ret_val);
+    // ret_val = NULL;
+    //
+    // handle_rpc(MAP, "destroy_sprite 0", fake, sys, &ret_val);
+    // printf("%s\n", ret_val);  // 0 1 - in use
+    // free(ret_val);
+    // ret_val = NULL;
+    //
+    // handle_rpc(MAP, "set_animation_params 0 -10 -10 5 5", fake, sys, &ret_val);
+    // printf("%s\n", ret_val);  // 0
+    // free(ret_val);
+    // ret_val = NULL;
+    //
+    // handle_rpc(MAP, "destroy_placement 0", fake, sys, &ret_val);
+    // printf("%s\n", ret_val);  // 0
+    // free(ret_val);
+    // ret_val = NULL;
+    //
+    // handle_rpc(MAP, "destroy_placement 0", fake, sys, &ret_val);
+    // printf("%s\n", ret_val);  // -2 - placement already destroyed
+    // free(ret_val);
+    // ret_val = NULL;
+    //
+    // handle_rpc(MAP, "set_animation_params 0 -10 -10 5 5", fake, sys, &ret_val);
+    // printf("%s\n", ret_val);  // -2 - placement already destroyed
+    // free(ret_val);
+    // ret_val = NULL;
+    //
+    // handle_rpc(MAP, "destroy_sprite 0", fake, sys, &ret_val);
+    // printf("%s\n", ret_val);  // 0 0
+    // free(ret_val);
+    // ret_val = NULL;
+    //
+    // handle_rpc(MAP, "destroy_sprite 0", fake, sys, &ret_val);
+    // printf("%s\n", ret_val);  // -2 - placement already destroyed
+    // free(ret_val);
+    // ret_val = NULL;
+    //
+    // handle_rpc(MAP, "destroy_canvas 0", fake, sys, &ret_val);
+    // printf("%s\n", ret_val);  // 0
+    // free(ret_val);
+    // ret_val = NULL;
+    //
+    // handle_rpc(MAP, "Disconnect", fake, sys, &ret_val);
+    // printf("%s\n", ret_val);  // 0
+    // free(ret_val);
+    // ret_val = NULL;
+    //
+    // handle_rpc(MAP, "Disconnect", fake, sys, &ret_val);
+    // printf("%s\n", ret_val);  // -3 - unexpected: disconnect again
+    // free(ret_val);
+    // ret_val = NULL;
 }
 
 void handle_rpc(const struct handler_map* MAP, const char* cmd,
