@@ -11,6 +11,7 @@ void free_clients(struct node* client_node) {
     struct client* client = client_node->data;
     close(client->c2s);
     close(client->s2c);
+    free(client->username);
 }
 
 void free_canvases(struct node* canvas_node) {
