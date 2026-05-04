@@ -11,14 +11,23 @@
 #define MAX_RET_LEN (1024)
 #define RES_COUNT (7)
 
-volatile sig_atomic_t s_pid = -1;
+volatile sig_atomic_t connected = 0;
 
-
-void connected(int sig, siginfo_t* info, void* ptr) {
+void connect(int sig) {
     (void) sig;
-    (void) ptr;
+    connected = 1;
+}
 
-    s_pid = info->si_pid;
+void setup_handler() {
+    struct sigaction sa = {0};
+    sa.sa_handler = connect;
+    sa.sa_flags = SA_SIGINFO;
+    sigemptyset(&sa.sa_mask);
+
+    if (sigaction(SIGUSR2, &sa, NULL) == -1) {
+        perror("sigaction");
+        exit(1);
+    }
 }
 
 int main(int argc, char** argv, char** envp) {
@@ -35,13 +44,19 @@ int main(int argc, char** argv, char** envp) {
         exit(1);
     }
 
-    kill((pid_t) pid, SIGUSR1);
+    // setup SIGUSR2 handler
+    setup_handler();
 
+    // ready. attempt connection
+    if (kill((pid_t) pid, SIGUSR1) != 0) {
+        perror("kill");
+        exit(1);
+    }
+
+    // 1 second timeout
     sleep(1);
 
-    pid_t server_pid = s_pid;
-
-    if (server_pid == -1) {
+    if (connected == 0) {
         // timeout
         exit(1);
     }
@@ -57,6 +72,8 @@ int main(int argc, char** argv, char** envp) {
     };
 
     if (fd[0] == -1 || fd[1] == -1) {
+        free(c2s);
+        free(s2c);
         perror("open");
         exit(1);
     }
@@ -97,13 +114,15 @@ int main(int argc, char** argv, char** envp) {
 
             ssize_t n = getline(&line, &len, stdin);
 
-            if (n <= 0) {
+            if (n < 0 && errno != EINTR) {
                 free(line);
                 status = 1;
                 break;
             }
 
-            write(fd[0], line, n);
+            if (n > 0) {
+                write(fd[0], line, n);
+            }
             free(line);
         }
 
@@ -112,6 +131,12 @@ int main(int argc, char** argv, char** envp) {
             char buf[MAX_RET_LEN + 1];
 
             ssize_t n = read(fd[1], buf, MAX_RET_LEN);
+
+            if (n < 0 && errno != EINTR) {
+                status = 1;
+                break;
+            }
+
             if (n > 0) {
                 int printed = 0;
                 for (int i = 0; i < RES_COUNT; i++) {
@@ -122,7 +147,7 @@ int main(int argc, char** argv, char** envp) {
                     }
                 }
                 if (printed == 0 && strncmp(buf, "0 ", 2) == 0) {
-                    printf("Success %s", buf + 2);
+                    printf("Success %s\n", buf + 2);
                 }
             }
         }

@@ -3,3 +3,6 @@
 animate_client
 animate_server
 .DS_Store
+.clang-tidy
+
+FIFO_*
