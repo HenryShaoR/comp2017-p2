@@ -10,7 +10,7 @@
 #include "server_utils.h"
 
 void start(struct system* sys) {
-    const struct handler_map MAP[] = {
+    const struct handler_map MAP[HANDLERS_COUNT] = {
         {"create_canvas",        create_canvas,        4},
         {"destroy_canvas",       destroy_canvas,       2},
         {"create_sprite",        create_sprite,        2},
@@ -24,14 +24,16 @@ void start(struct system* sys) {
         {"placement_bottom",     placement_bottom,     2},
         {"destroy_placement",    destroy_placement,    2},
         {"set_animation_params", set_animation_params, 6},
+        {"Login",                login,                2},
         {"Disconnect",           disconnect,           1},
         {"generate",             generate,             6},
         {"share_canvas",         share_canvas,         2},
         {"barrier",              barrier,              2},
     };
 
-    char* ret_val;
+    char* ret_val = NULL;
 
+    (void) MAP;
     (void) sys;
     (void) ret_val;
 }
@@ -613,6 +615,62 @@ void set_animation_params(char** args, struct client* client,
     asprintf(ret_val, "0");
 }
 
+void login(char** args, struct client* client,
+    struct system* sys, char** ret_val) {
+
+    (void) sys;
+
+    if (client == NULL) {
+        asprintf(ret_val, "-3");
+        return;
+    }
+
+    if (client->username != NULL) {
+        asprintf(ret_val, "-1");
+        return;
+    }
+
+    FILE *fp = fopen("users.txt", "r");
+    if (fp == NULL) {
+        asprintf(ret_val, "-3");
+        return;
+    }
+
+    char username[33];
+    char balance_str[100];
+
+    while (fscanf(fp, "%s %s", username, balance_str) == 2) {
+        ssize_t balance;
+        int err = parse_ssize_t(balance_str, &balance);
+
+        if (err != 0) {
+            fclose(fp);
+            asprintf(ret_val, "-3");
+            return;
+        }
+
+        if (strcmp(username, args[1]) == 0) {
+            // User found
+            if (balance <= 0) {
+                // Insufficient balance
+                fclose(fp);
+                asprintf(ret_val, "Reject BALANCE");
+                return;
+            }
+            // Logged in
+            char* username_copy = strdup(args[1]);
+            client->username = username_copy;
+            fclose(fp);
+            asprintf(ret_val, "Welcome %s. Your balance is %lld",
+                username, (long long) balance);
+            return;
+        }
+    }
+    // Not found
+    fclose(fp);
+    asprintf(ret_val, "Reject UNAUTHORISED");
+}
+
 void disconnect(char** args, struct client* client,
     struct system* sys, char** ret_val) {
 
@@ -627,6 +685,7 @@ void disconnect(char** args, struct client* client,
     remove_node(sys->clients, client_n);
     close(client->c2s);
     close(client->s2c);
+    free(client->username);
     free(client);
     asprintf(ret_val, "0");
 }
@@ -634,17 +693,26 @@ void disconnect(char** args, struct client* client,
 void generate(char** args, struct client* client,
     struct system* sys, char** ret_val) {
 
-    return;
+    (void) args;
+    (void) client;
+    (void) sys;
+    (void) ret_val;
 }
 
 void share_canvas(char** args, struct client* client,
     struct system* sys, char** ret_val) {
 
-    return;
+    (void) args;
+    (void) client;
+    (void) sys;
+    (void) ret_val;
 }
 
 void barrier(char** args, struct client* client,
     struct system* sys, char** ret_val) {
 
-    return;
+    (void) args;
+    (void) client;
+    (void) sys;
+    (void) ret_val;
 }

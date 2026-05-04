@@ -20,52 +20,52 @@ struct pid_wrapper {
 };
 
 struct node {
-    struct node* prev;
-    struct node* next;
+    struct node* prev;                  // Nullable
+    struct node* next;                  // Nullable
     void* data;
 };
 
 struct linked_list {
-    struct node* head;
-    struct node* tail;
+    struct node* head;                  // Nullable
+    struct node* tail;                  // Nullable
     int size;
 };
 
 struct client {
     pid_t pid;
-    int c2s;  // FD
-    int s2c;  // FD
-    char* username;
+    int c2s;                            // FD
+    int s2c;                            // FD
+    char* username;                     // Nullable, malloc
 };
 
 struct canvas_wrapper {
     size_t id;
-    struct canvas* obj;
+    struct canvas* obj;                 // NotNull
 
     pid_t owner_id;
-    struct linked_list* editor_id;    // linked_list<pid_wrapper>
-    struct linked_list* placements;   // linked_list<placement_wrapper>
+    struct linked_list* editor_id;      // linked_list<pid_wrapper>
+    struct linked_list* placements;     // linked_list<placement_wrapper>
 };
 
 struct sprite_wrapper {
     size_t id;
-    struct sprite* obj;
+    struct sprite* obj;                 // NotNull
 
     size_t use_count;
 };
 
 struct placement_wrapper {
     size_t id;
-    struct sprite_placement* obj;
+    struct sprite_placement* obj;       // NotNull
 
-    struct canvas_wrapper* canvas;
-    struct sprite_wrapper* sprite;
+    struct canvas_wrapper* canvas;      // NotNull
+    struct sprite_wrapper* sprite;      // NotNull
 };
 
 struct system {
-    struct linked_list* clients;      // linked_list<client>
-    struct linked_list* canvases;     // linked_list<canvas_wrapper>
-    struct linked_list* sprites;      // linked_list<sprite_wrapper>
+    struct linked_list* clients;        // linked_list<client>
+    struct linked_list* canvases;       // linked_list<canvas_wrapper>
+    struct linked_list* sprites;        // linked_list<sprite_wrapper>
     size_t canvas_id;
     size_t sprite_id;
     size_t placement_id;

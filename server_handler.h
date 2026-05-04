@@ -3,7 +3,7 @@
 
 #include "server_type.h"
 
-#define HANDLERS_COUNT (16)
+#define HANDLERS_COUNT (18)
 
 struct handler_map {
     char* prefix;
@@ -42,6 +42,8 @@ void placement_bottom(char** args, struct client* client,
 void destroy_placement(char** args, struct client* client,
     struct system* sys, char** ret_val);
 void set_animation_params(char** args, struct client* client,
+    struct system* sys, char** ret_val);
+void login(char** args, struct client* client,
     struct system* sys, char** ret_val);
 void disconnect(char** args, struct client* client,
     struct system* sys, char** ret_val);
