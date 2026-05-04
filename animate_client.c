@@ -37,8 +37,8 @@ int main(int argc, char** argv, char** envp) {
         exit(1);
     }
 
-    size_t pid;
-    int err = parse_size_t(argv[1], &pid);
+    size_t server_pid;
+    int err = parse_size_t(argv[1], &server_pid);
 
     if (err != 0) {
         exit(1);
@@ -48,7 +48,7 @@ int main(int argc, char** argv, char** envp) {
     setup_handler();
 
     // ready. attempt connection
-    if (kill((pid_t) pid, SIGUSR1) != 0) {
+    if (kill((pid_t) server_pid, SIGUSR1) != 0) {
         perror("kill");
         exit(1);
     }
@@ -58,14 +58,17 @@ int main(int argc, char** argv, char** envp) {
 
     if (connected == 0) {
         // timeout
+        fprintf(stderr, "timeout\n");
         exit(1);
     }
 
+    pid_t pid = getpid();
     char* c2s;
     char* s2c;
-    asprintf(&c2s, "FIFO_C2S_%lld", (long long) getpid());
-    asprintf(&s2c, "FIFO_S2C_%lld", (long long) getpid());
+    asprintf(&c2s, "FIFO_C2S_%lld", (long long) pid);
+    asprintf(&s2c, "FIFO_S2C_%lld", (long long) pid);
 
+    // Open FIFOs
     int fd[2] = {
         open(c2s, O_WRONLY),
         open(s2c, O_RDONLY)
@@ -77,6 +80,10 @@ int main(int argc, char** argv, char** envp) {
         perror("open");
         exit(1);
     }
+
+    // Free strings
+    free(c2s);
+    free(s2c);
 
     const struct {
         char* match;
@@ -95,6 +102,7 @@ int main(int argc, char** argv, char** envp) {
 
     fd_set read_fds;
 
+    // Begin communications
     while (1) {
         FD_ZERO(&read_fds);
         FD_SET(STDIN_FILENO, &read_fds);
@@ -152,8 +160,5 @@ int main(int argc, char** argv, char** envp) {
             }
         }
     }
-
-    free(c2s);
-    free(s2c);
     return status;
 }

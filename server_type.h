@@ -33,8 +33,8 @@ struct linked_list {
 
 struct client {
     pid_t pid;
-    char* c2s;
-    char* s2c;
+    int c2s;  // FD
+    int s2c;  // FD
     char* username;
 };
 
