@@ -5,16 +5,16 @@
 
 #define HANDLERS_COUNT (18)
 
-struct handler_map {
-    char* prefix;
-    void (*handler) (char** args, struct client* client,
+struct handler {
+    char* name;
+    void (*handle) (char** args, struct client* client,
         struct system* sys, char** ret_val);
-    int arg_count;  // Include the prefix
+    int argc;  // Include the name
 };
 
 void start(struct system* sys);
 
-void handle_rpc(const struct handler_map* MAP, const char* cmd,
+void handle_rpc(const struct handler* HANDLERS, const char* cmd,
     struct client* client, struct system* sys, char** ret_val);
 
 void create_canvas(char** args, struct client* client,

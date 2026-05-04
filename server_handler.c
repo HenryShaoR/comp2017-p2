@@ -10,7 +10,7 @@
 #include "server_utils.h"
 
 void start(struct system* sys) {
-    const struct handler_map MAP[HANDLERS_COUNT] = {
+    const struct handler HANDLERS[HANDLERS_COUNT] = {
         {"create_canvas",        create_canvas,        4},
         {"destroy_canvas",       destroy_canvas,       2},
         {"create_sprite",        create_sprite,        2},
@@ -33,12 +33,12 @@ void start(struct system* sys) {
 
     char* ret_val = NULL;
 
-    (void) MAP;
+    (void) HANDLERS;
     (void) sys;
     (void) ret_val;
 }
 
-void handle_rpc(const struct handler_map* MAP, const char* cmd,
+void handle_rpc(const struct handler* HANDLERS, const char* cmd,
     struct client* client, struct system* sys, char** ret_val) {
 
     for (int i = 0; i < HANDLERS_COUNT; i++) {
@@ -58,8 +58,8 @@ void handle_rpc(const struct handler_map* MAP, const char* cmd,
             return;
         }
 
-        if (strcmp(args[0], MAP[i].prefix) == 0) {
-            if (split_count != MAP[i].arg_count) {
+        if (strcmp(args[0], HANDLERS[i].name) == 0) {
+            if (split_count != HANDLERS[i].argc) {
                 free_str_arr(args, split_count);
                 free(args);
                 asprintf(ret_val, "-1");
@@ -73,7 +73,7 @@ void handle_rpc(const struct handler_map* MAP, const char* cmd,
                 asprintf(ret_val, "-1");
                 return;
             }
-            MAP[i].handler(args, client, sys, ret_val);
+            HANDLERS[i].handle(args, client, sys, ret_val);
             free_str_arr(args, split_count);
             free(args);
             return;
