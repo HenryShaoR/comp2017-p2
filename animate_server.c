@@ -51,6 +51,7 @@ struct system* init(size_t pool_size, char** envp) {
     sys -> placement_id = 0;
     sys -> envp = envp;
     sys -> threads = threads;
+    sys -> pool_size = pool_size;
 
     return sys;
 }

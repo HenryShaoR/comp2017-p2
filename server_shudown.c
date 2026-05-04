@@ -1,3 +1,5 @@
+#include <pthread.h>
+
 #include "server_shutdown.h"
 
 #include <unistd.h>
@@ -44,6 +46,14 @@ void shutdown(struct system* sys) {
     free_list_nodes(sys->clients);
     free_list_nodes(sys->canvases);
     free_list_nodes(sys->sprites);
+
+    for (size_t i = 0; i < sys->pool_size; i++) {
+        pthread_cancel(sys->threads[i]);
+    }
+
+    for (size_t i = 0; i < sys->pool_size; i++) {
+        pthread_join(sys->threads[i], NULL);
+    }
 
     free(sys->threads);
     free(sys);
