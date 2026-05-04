@@ -69,6 +69,8 @@ struct system {
     size_t canvas_id;
     size_t sprite_id;
     size_t placement_id;
+    char** envp;
+    pthread_t* threads;
 };
 
 #endif //SERVER_TYPE_H

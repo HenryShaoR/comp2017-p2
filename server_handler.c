@@ -1,7 +1,6 @@
 #include "server_handler.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -10,10 +9,7 @@
 #include "server_type.h"
 #include "server_utils.h"
 
-#define MAX_RET_LEN (100)
-
 void start(struct system* sys) {
-
     const struct handler_map MAP[] = {
         {"create_canvas",        create_canvas,        4},
         {"destroy_canvas",       destroy_canvas,       2},
@@ -34,95 +30,107 @@ void start(struct system* sys) {
         {"barrier",              barrier,              2},
     };
 
-    struct client* fake = malloc(sizeof(struct client));
-    char* ret_val = calloc(MAX_RET_LEN, sizeof(char));
+    char* ret_val;
 
-    if (ret_val == NULL) {
-        free(fake);
-        perror("calloc");
-        exit(-1);
-    }
+    // TODO: register a user to be implemented in login
+
+    struct client* fake = malloc(sizeof(struct client));
 
     if (fake == NULL) {
-        sprintf(ret_val, "-3");
-        return;
+        exit(1);
     }
-
-
-    // register a user in elsewhere
-
+    
     fake->pid = 123;
-    // to be replaced by MAX_FIFO_LEN
-    char* c2s = malloc(MAX_RET_LEN * sizeof(char));
-    char* s2c = malloc(MAX_RET_LEN * sizeof(char));
-    if (c2s == NULL || s2c == NULL) {
-        free(c2s);
-        free(s2c);
-        sprintf(ret_val, "-3");
-        return;
-    }
-    snprintf(c2s, MAX_RET_LEN, "FIFO_C2S_%lld", (long long) fake->pid);
-    snprintf(s2c, MAX_RET_LEN, "FIFO_S2C_%lld", (long long) fake->pid);
+    char* c2s;
+    char* s2c;
+    asprintf(&c2s, "FIFO_C2S_%lld", (long long) fake->pid);
+    asprintf(&s2c, "FIFO_S2C_%lld", (long long) fake->pid);
     fake->c2s = c2s;
     fake->s2c = s2c;
     fake->username = "fake user";
     int err = append(sys->clients, fake);
+    
     if (err != 0) {
-        sprintf(ret_val, "%d", err);
-        return;
+        exit(1);
     }
 
     // end user registration
 
-    handle_rpc(MAP, "create_canvas 100 100 0", fake, sys, ret_val);
+    handle_rpc(MAP, "create_canvas 100 100 0", fake, sys, &ret_val);
     printf("%s\n", ret_val);  // 0 0
+    free(ret_val);
+    ret_val = NULL;
 
-    handle_rpc(MAP, "create_rectangle 50 50 0 0", fake, sys, ret_val);
+    handle_rpc(MAP, "create_rectangle 50 50 0 0", fake, sys, &ret_val);
     printf("%s\n", ret_val);  // 0 0
+    free(ret_val);
+    ret_val = NULL;
 
-    handle_rpc(MAP, "place_sprite 0 0 25 25", fake, sys, ret_val);
+    handle_rpc(MAP, "place_sprite 0 0 25 25", fake, sys, &ret_val);
     printf("%s\n", ret_val);  // 0 0
+    free(ret_val);
+    ret_val = NULL;
 
-    handle_rpc(MAP, "destroy_sprite 0", fake, sys, ret_val);
+    handle_rpc(MAP, "destroy_sprite 0", fake, sys, &ret_val);
     printf("%s\n", ret_val);  // 0 1 - in use
+    free(ret_val);
+    ret_val = NULL;
 
-    handle_rpc(MAP, "set_animation_params 0 -10 -10 5 5", fake, sys, ret_val);
+    handle_rpc(MAP, "set_animation_params 0 -10 -10 5 5", fake, sys, &ret_val);
     printf("%s\n", ret_val);  // 0
+    free(ret_val);
+    ret_val = NULL;
 
-    handle_rpc(MAP, "destroy_placement 0", fake, sys, ret_val);
+    handle_rpc(MAP, "destroy_placement 0", fake, sys, &ret_val);
     printf("%s\n", ret_val);  // 0
+    free(ret_val);
+    ret_val = NULL;
 
-    handle_rpc(MAP, "destroy_placement 0", fake, sys, ret_val);
+    handle_rpc(MAP, "destroy_placement 0", fake, sys, &ret_val);
     printf("%s\n", ret_val);  // -2 - placement already destroyed
+    free(ret_val);
+    ret_val = NULL;
 
-    handle_rpc(MAP, "set_animation_params 0 -10 -10 5 5", fake, sys, ret_val);
+    handle_rpc(MAP, "set_animation_params 0 -10 -10 5 5", fake, sys, &ret_val);
     printf("%s\n", ret_val);  // -2 - placement already destroyed
+    free(ret_val);
+    ret_val = NULL;
 
-    handle_rpc(MAP, "destroy_sprite 0", fake, sys, ret_val);
+    handle_rpc(MAP, "destroy_sprite 0", fake, sys, &ret_val);
     printf("%s\n", ret_val);  // 0 0
+    free(ret_val);
+    ret_val = NULL;
 
-    handle_rpc(MAP, "destroy_sprite 0", fake, sys, ret_val);
+    handle_rpc(MAP, "destroy_sprite 0", fake, sys, &ret_val);
     printf("%s\n", ret_val);  // -2 - placement already destroyed
+    free(ret_val);
+    ret_val = NULL;
 
-    handle_rpc(MAP, "destroy_canvas 0", fake, sys, ret_val);
+    handle_rpc(MAP, "destroy_canvas 0", fake, sys, &ret_val);
     printf("%s\n", ret_val);  // 0
+    free(ret_val);
+    ret_val = NULL;
 
-    handle_rpc(MAP, "Disconnect", fake, sys, ret_val);
+    handle_rpc(MAP, "Disconnect", fake, sys, &ret_val);
     printf("%s\n", ret_val);  // 0
-
-    handle_rpc(MAP, "Disconnect", fake, sys, ret_val);
+    free(ret_val);
+    ret_val = NULL;
+    
+    handle_rpc(MAP, "Disconnect", fake, sys, &ret_val);
     printf("%s\n", ret_val);  // -3 - unexpected: disconnect again
+    free(ret_val);
+    ret_val = NULL;
 }
 
 void handle_rpc(const struct handler_map* MAP, const char* cmd,
-    struct client* client, struct system* sys, char* ret_val) {
+    struct client* client, struct system* sys, char** ret_val) {
 
     for (int i = 0; i < HANDLERS_COUNT; i++) {
         size_t len = strlen(MAP[i].prefix);
         char** args = malloc(sizeof(char*) * MAX_SPLIT);
 
         if (args == NULL) {
-            sprintf(ret_val, "-3");
+            asprintf(ret_val, "-3");
             return;
         }
 
@@ -131,7 +139,7 @@ void handle_rpc(const struct handler_map* MAP, const char* cmd,
         if (split_count == -3) {
             // Strings in args are freed in split()
             free(args);
-            sprintf(ret_val, "-3");
+            asprintf(ret_val, "-3");
             return;
         }
 
@@ -139,7 +147,7 @@ void handle_rpc(const struct handler_map* MAP, const char* cmd,
             if (split_count != MAP[i].arg_count) {
                 free_str_arr(args, split_count);
                 free(args);
-                sprintf(ret_val, "-1");
+                asprintf(ret_val, "-1");
                 return;
             }
             MAP[i].handler(args, client, sys, ret_val);
@@ -148,11 +156,11 @@ void handle_rpc(const struct handler_map* MAP, const char* cmd,
             return;
         }
     }
-    sprintf(ret_val, "-1");
+    asprintf(ret_val, "-1");
 }
 
 void create_canvas(char** args, struct client* client,
-    struct system* sys, char* ret_val) {
+    struct system* sys, char** ret_val) {
 
     size_t height = 0;
     size_t width = 0;
@@ -163,14 +171,14 @@ void create_canvas(char** args, struct client* client,
     int err3 = parse_color_t(args[3], &bg_color);
 
     if (err1 != 0 || err2 != 0 || err3 != 0) {
-        sprintf(ret_val, "-2");
+        asprintf(ret_val, "-2");
         return;
     }
 
     struct canvas* canvas = animate_create_canvas(height, width, bg_color);
 
     if (canvas == NULL) {
-        sprintf(ret_val, "-3");
+        asprintf(ret_val, "-3");
         return;
     }
 
@@ -184,7 +192,7 @@ void create_canvas(char** args, struct client* client,
         free(canvas_wrapper);
         free(editors);
         free(placements);
-        sprintf(ret_val, "-3");
+        asprintf(ret_val, "-3");
         return;
     }
 
@@ -203,23 +211,22 @@ void create_canvas(char** args, struct client* client,
         free(editors);
         free(placements);
         free(canvas_wrapper);
-        sprintf(ret_val, "-3");
+        asprintf(ret_val, "-3");
         return;
     }
 
-    snprintf(ret_val, MAX_RET_LEN, "0 %llu",
-        (unsigned long long) canvas_wrapper->id);
+    asprintf(ret_val, "0 %llu", (unsigned long long) canvas_wrapper->id);
 }
 
 void destroy_canvas(char** args, struct client* client,
-    struct system* sys, char* ret_val) {
+    struct system* sys, char** ret_val) {
 
     size_t canvas_id = 0;
 
     int err = parse_size_t(args[1], &canvas_id);
 
     if (err == -3) {
-        sprintf(ret_val, "-2");
+        asprintf(ret_val, "-2");
         return;
     }
 
@@ -227,7 +234,7 @@ void destroy_canvas(char** args, struct client* client,
         get(canvas_wrapper_node, sys->canvases, &canvas_id);
 
     if (canvas_node == NULL) {
-        sprintf(ret_val, "-2");
+        asprintf(ret_val, "-2");
         return;
     }
 
@@ -237,7 +244,7 @@ void destroy_canvas(char** args, struct client* client,
         get(client_node, canvas->editor_id, &(client->pid)) == NULL) {
         // Assume everyone has access can delete the canvas.
         // Auth check failed
-        sprintf(ret_val, "-2");
+        asprintf(ret_val, "-2");
         return;
     }
 
@@ -246,7 +253,7 @@ void destroy_canvas(char** args, struct client* client,
 
     if (active_usage > 1) {
         // Other users are still using
-        sprintf(ret_val, "-2");
+        asprintf(ret_val, "-2");
         return;
     }
 
@@ -267,27 +274,27 @@ void destroy_canvas(char** args, struct client* client,
 
     remove_node(sys->canvases, canvas_node);
 
-    free_list(placements);
-    free_list(canvas->editor_id);
+    free_list_nodes(placements);
+    free_list_nodes(canvas->editor_id);
     free(canvas);
-    sprintf(ret_val, "0");
+    asprintf(ret_val, "0");
 }
 
 void create_sprite(char** args, struct client* client,
-    struct system* sys, char* ret_val) {
+    struct system* sys, char** ret_val) {
 
     (void) client;
 
     char* filepath = args[1];
     if (access(filepath, F_OK) != 0) {
-        sprintf(ret_val, "-2");
+        asprintf(ret_val, "-2");
         return;
     }
 
     struct sprite* sprite = animate_create_sprite(filepath);
 
     if (sprite == NULL) {
-        sprintf(ret_val, "-3");
+        asprintf(ret_val, "-3");
         return;
     }
 
@@ -296,7 +303,7 @@ void create_sprite(char** args, struct client* client,
 
     if (sprite_wrapper == NULL) {
         animate_destroy_sprite(sprite);
-        sprintf(ret_val, "-3");
+        asprintf(ret_val, "-3");
         return;
     }
 
@@ -310,16 +317,15 @@ void create_sprite(char** args, struct client* client,
     if (err != 0) {
         animate_destroy_sprite(sprite);
         free(sprite_wrapper);
-        sprintf(ret_val, "-3");
+        asprintf(ret_val, "-3");
         return;
     }
 
-    snprintf(ret_val, MAX_RET_LEN,
-        "0 %llu", (unsigned long long) sprite_wrapper->id);
+    asprintf(ret_val, "0 %llu", (unsigned long long) sprite_wrapper->id);
 }
 
 void create_rectangle(char** args, struct client* client,
-    struct system* sys, char* ret_val) {
+    struct system* sys, char** ret_val) {
 
     (void) client;
 
@@ -334,14 +340,14 @@ void create_rectangle(char** args, struct client* client,
     int err4 = parse_bool(args[4], &filled);
 
     if (err1 != 0 || err2 != 0 || err3 != 0 || err4 != 0) {
-        sprintf(ret_val, "-2");
+        asprintf(ret_val, "-2");
         return;
     }
 
     struct sprite* sprite = animate_create_rectangle(width, height, c, filled);
 
     if (sprite == NULL) {
-        sprintf(ret_val, "-3");
+        asprintf(ret_val, "-3");
         return;
     }
 
@@ -350,7 +356,7 @@ void create_rectangle(char** args, struct client* client,
 
     if (sprite_wrapper == NULL) {
         animate_destroy_sprite(sprite);
-        sprintf(ret_val, "-3");
+        asprintf(ret_val, "-3");
         return;
     }
 
@@ -364,15 +370,14 @@ void create_rectangle(char** args, struct client* client,
     if (err != 0) {
         animate_destroy_sprite(sprite);
         free(sprite_wrapper);
-        sprintf(ret_val, "-3");
+        asprintf(ret_val, "-3");
         return;
     }
-    snprintf(ret_val, MAX_RET_LEN,
-        "0 %llu", (unsigned long long) sprite_wrapper->id);
+    asprintf(ret_val, "0 %llu", (unsigned long long) sprite_wrapper->id);
 }
 
 void create_circle(char** args, struct client* client,
-    struct system* sys, char* ret_val) {
+    struct system* sys, char** ret_val) {
 
     (void) client;
 
@@ -385,14 +390,14 @@ void create_circle(char** args, struct client* client,
     int err3 = parse_bool(args[4], &filled);
 
     if (err1 != 0 || err2 != 0 || err3 != 0) {
-        sprintf(ret_val, "-2");
+        asprintf(ret_val, "-2");
         return;
     }
 
     struct sprite* sprite = animate_create_circle(radius, c, filled);
 
     if (sprite == NULL) {
-        sprintf(ret_val, "-3");
+        asprintf(ret_val, "-3");
         return;
     }
 
@@ -401,7 +406,7 @@ void create_circle(char** args, struct client* client,
 
     if (sprite_wrapper == NULL) {
         animate_destroy_sprite(sprite);
-        sprintf(ret_val, "-3");
+        asprintf(ret_val, "-3");
         return;
     }
 
@@ -415,16 +420,15 @@ void create_circle(char** args, struct client* client,
     if (err != 0) {
         animate_destroy_sprite(sprite);
         free(sprite_wrapper);
-        sprintf(ret_val, "-3");
+        asprintf(ret_val, "-3");
         return;
     }
 
-    snprintf(ret_val, MAX_RET_LEN, "0 %llu",
-        (unsigned long long) sprite_wrapper->id);
+    asprintf(ret_val, "0 %llu", (unsigned long long) sprite_wrapper->id);
 }
 
 void destroy_sprite(char** args, struct client* client,
-    struct system* sys, char* ret_val) {
+    struct system* sys, char** ret_val) {
 
     (void) client;
 
@@ -433,7 +437,7 @@ void destroy_sprite(char** args, struct client* client,
     int err = parse_size_t(args[1], &sprite_id);
 
     if (err == -3) {
-        sprintf(ret_val, "-2");
+        asprintf(ret_val, "-2");
         return;
     }
 
@@ -441,7 +445,7 @@ void destroy_sprite(char** args, struct client* client,
         get(sprite_wrapper_node, sys->sprites, &sprite_id);
 
     if (sprite_node == NULL) {
-        sprintf(ret_val, "-2");
+        asprintf(ret_val, "-2");
         return;
     }
 
@@ -449,16 +453,16 @@ void destroy_sprite(char** args, struct client* client,
 
     if (animate_destroy_sprite(sprite_wrapper->obj)) {
         // error
-        sprintf(ret_val, "0 1");
+        asprintf(ret_val, "0 1");
         return;
     }
     // success
     remove_node(sys->sprites, sprite_node);
-    sprintf(ret_val, "0 0");
+    asprintf(ret_val, "0 0");
 }
 
 void place_sprite(char** args, struct client* client,
-    struct system* sys, char* ret_val) {
+    struct system* sys, char** ret_val) {
 
     (void) client;
 
@@ -473,7 +477,7 @@ void place_sprite(char** args, struct client* client,
     int err4 = parse_ssize_t(args[4], &y);
 
     if (err1 != 0 || err2 != 0 || err3 != 0 || err4 != 0) {
-        sprintf(ret_val, "-2");
+        asprintf(ret_val, "-2");
         return;
     }
 
@@ -483,7 +487,7 @@ void place_sprite(char** args, struct client* client,
         get(sprite_wrapper_node, sys->sprites, &sprite_id);
 
     if (canvas_node == NULL || sprite_node == NULL) {
-        sprintf(ret_val, "-2");
+        asprintf(ret_val, "-2");
         return;
     }
 
@@ -494,7 +498,7 @@ void place_sprite(char** args, struct client* client,
         canvas->obj, sprite->obj, x, y);
 
     if (placement == NULL) {
-        sprintf(ret_val, "-3");
+        asprintf(ret_val, "-3");
         return;
     }
 
@@ -502,7 +506,7 @@ void place_sprite(char** args, struct client* client,
         malloc(sizeof(struct placement_wrapper));
 
     if (placement_wrapper == NULL) {
-        sprintf(ret_val, "-3");
+        asprintf(ret_val, "-3");
         return;
     }
 
@@ -517,16 +521,15 @@ void place_sprite(char** args, struct client* client,
     if (err != 0) {
         animate_destroy_placement(placement);
         free(placement_wrapper);
-        sprintf(ret_val, "-3");
+        asprintf(ret_val, "-3");
         return;
     }
 
-    snprintf(ret_val, MAX_RET_LEN, "0 %llu",
-        (unsigned long long) placement_wrapper->id);
+    asprintf(ret_val, "0 %llu", (unsigned long long) placement_wrapper->id);
 }
 
 void placement_up(char** args, struct client* client,
-    struct system* sys, char* ret_val) {
+    struct system* sys, char** ret_val) {
 
     (void) client;
 
@@ -535,24 +538,24 @@ void placement_up(char** args, struct client* client,
     int err = parse_size_t(args[1], &placement_id);
 
     if (err != 0) {
-        sprintf(ret_val, "-2");
+        asprintf(ret_val, "-2");
         return;
     }
 
     struct node* placement_node = get_placement(sys->canvases, &placement_id);
 
     if (placement_node == NULL) {
-        sprintf(ret_val, "-2");
+        asprintf(ret_val, "-2");
         return;
     }
 
     struct placement_wrapper* placement = placement_node->data;
     animate_placement_up(placement->obj);
-    sprintf(ret_val, "0");
+    asprintf(ret_val, "0");
 }
 
 void placement_down(char** args, struct client* client,
-    struct system* sys, char* ret_val) {
+    struct system* sys, char** ret_val) {
 
     (void) client;
 
@@ -561,24 +564,24 @@ void placement_down(char** args, struct client* client,
     int err = parse_size_t(args[1], &placement_id);
 
     if (err != 0) {
-        sprintf(ret_val, "-2");
+        asprintf(ret_val, "-2");
         return;
     }
 
     struct node* placement_node = get_placement(sys->canvases, &placement_id);
 
     if (placement_node == NULL) {
-        sprintf(ret_val, "-2");
+        asprintf(ret_val, "-2");
         return;
     }
 
     struct placement_wrapper* placement = placement_node->data;
     animate_placement_down(placement->obj);
-    sprintf(ret_val, "0");
+    asprintf(ret_val, "0");
 }
 
 void placement_top(char** args, struct client* client,
-    struct system* sys, char* ret_val) {
+    struct system* sys, char** ret_val) {
 
     (void) client;
 
@@ -587,24 +590,24 @@ void placement_top(char** args, struct client* client,
     int err = parse_size_t(args[1], &placement_id);
 
     if (err != 0) {
-        sprintf(ret_val, "-2");
+        asprintf(ret_val, "-2");
         return;
     }
 
     struct node* placement_node = get_placement(sys->canvases, &placement_id);
 
     if (placement_node == NULL) {
-        sprintf(ret_val, "-2");
+        asprintf(ret_val, "-2");
         return;
     }
 
     struct placement_wrapper* placement = placement_node->data;
     animate_placement_top(placement->obj);
-    sprintf(ret_val, "0");
+    asprintf(ret_val, "0");
 }
 
 void placement_bottom(char** args, struct client* client,
-    struct system* sys, char* ret_val) {
+    struct system* sys, char** ret_val) {
 
     (void) client;
 
@@ -613,24 +616,24 @@ void placement_bottom(char** args, struct client* client,
     int err = parse_size_t(args[1], &placement_id);
 
     if (err != 0) {
-        sprintf(ret_val, "-2");
+        asprintf(ret_val, "-2");
         return;
     }
 
     struct node* placement_node = get_placement(sys->canvases, &placement_id);
 
     if (placement_node == NULL) {
-        sprintf(ret_val, "-2");
+        asprintf(ret_val, "-2");
         return;
     }
 
     struct placement_wrapper* placement = placement_node->data;
     animate_placement_bottom(placement->obj);
-    sprintf(ret_val, "0");
+    asprintf(ret_val, "0");
 }
 
 void destroy_placement(char** args, struct client* client,
-    struct system* sys, char* ret_val) {
+    struct system* sys, char** ret_val) {
 
     (void) client;
 
@@ -639,14 +642,14 @@ void destroy_placement(char** args, struct client* client,
     int err = parse_size_t(args[1], &placement_id);
 
     if (err != 0) {
-        sprintf(ret_val, "-2");
+        asprintf(ret_val, "-2");
         return;
     }
 
     struct node* placement_node = get_placement(sys->canvases, &placement_id);
 
     if (placement_node == NULL) {
-        sprintf(ret_val, "-2");
+        asprintf(ret_val, "-2");
         return;
     }
 
@@ -657,11 +660,11 @@ void destroy_placement(char** args, struct client* client,
     (placement->sprite->use_count)--;
     remove_node(placement->canvas->placements, placement_node);
 
-    sprintf(ret_val, "0");
+    asprintf(ret_val, "0");
 }
 
 void set_animation_params(char** args, struct client* client,
-    struct system* sys, char* ret_val) {
+    struct system* sys, char** ret_val) {
 
     (void) client;
 
@@ -678,14 +681,14 @@ void set_animation_params(char** args, struct client* client,
     int err5 = parse_ssize_t(args[5], &ay);
 
     if (err1 != 0 || err2 != 0 || err3 != 0 || err4 != 0 || err5 != 0) {
-        sprintf(ret_val, "-2");
+        asprintf(ret_val, "-2");
         return;
     }
 
     struct node* placement_node = get_placement(sys->canvases, &placement_id);
 
     if (placement_node == NULL) {
-        sprintf(ret_val, "-2");
+        asprintf(ret_val, "-2");
         return;
     }
 
@@ -693,41 +696,41 @@ void set_animation_params(char** args, struct client* client,
     // delegate to libanimate
     animate_set_animation_params(placement->obj, vx, vy, ax, ay);
 
-    sprintf(ret_val, "0");
+    asprintf(ret_val, "0");
 }
 
 void disconnect(char** args, struct client* client,
-    struct system* sys, char* ret_val) {
+    struct system* sys, char** ret_val) {
 
     (void) args;
 
     struct node* client_n = get(client_node, sys->clients, &(client->pid));
     if (client_n == NULL) {
         // unexpected exception
-        sprintf(ret_val, "-3");
+        asprintf(ret_val, "-3");
         return;
     }
     remove_node(sys->clients, client_n);
     free(client->c2s);
     free(client->s2c);
     free(client);
-    sprintf(ret_val, "0");
+    asprintf(ret_val, "0");
 }
 
 void generate(char** args, struct client* client,
-    struct system* sys, char* ret_val) {
+    struct system* sys, char** ret_val) {
 
     return;
 }
 
 void share_canvas(char** args, struct client* client,
-    struct system* sys, char* ret_val) {
+    struct system* sys, char** ret_val) {
 
     return;
 }
 
 void barrier(char** args, struct client* client,
-    struct system* sys, char* ret_val) {
+    struct system* sys, char** ret_val) {
 
     return;
 }
