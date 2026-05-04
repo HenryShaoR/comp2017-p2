@@ -1,4 +1,5 @@
 CFLAGS := -Wall -Wextra
+SERVER_SRC := animate_server.c server_handler.c server_utils.c server_shudown.c
 
 .PHONY: default libanimate clean all
 
@@ -12,7 +13,7 @@ libanimate:
 	fi
 
 
-animate_server: animate_server.c server_handler.c server_utils.c | libanimate
+animate_server: $(SERVER_SRC) | libanimate
 	gcc $(CFLAGS) $^ -I libanimate/include -Llibanimate/lib -lanimate -o $@
 
 animate_client: animate_client.c client_utils.c

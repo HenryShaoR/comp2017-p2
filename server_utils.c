@@ -112,6 +112,19 @@ struct node* get_placement(const struct linked_list* canvases,
 
 }
 
+void foreach(const struct linked_list* list, const op fn) {
+    if (list == NULL) {
+        return;
+    }
+
+    struct node* curr = list->head;
+    while (curr != NULL) {
+        struct node* next = curr->next;
+        fn(curr);
+        curr = next;
+    }
+}
+
 void free_list_nodes(struct linked_list* list) {
     if (list == NULL) {
         return;
