@@ -40,26 +40,25 @@ struct client {
 
 struct canvas_wrapper {
     size_t id;
+    pid_t owner_id;
+    struct canvas* obj;                 // NotNull
 
     size_t width;
     size_t height;
 
-    struct canvas* obj;                 // NotNull
-
-    pid_t owner_id;
     struct linked_list* editor_id;      // linked_list<pid_wrapper>
     struct linked_list* placements;     // linked_list<placement_wrapper>
 };
 
 struct sprite_wrapper {
     size_t id;
+    pid_t owner_id;
     struct sprite* obj;                 // NotNull
-
-    size_t use_count;
 };
 
 struct placement_wrapper {
     size_t id;
+    pid_t owner_id;
     struct sprite_placement* obj;       // NotNull
 
     struct canvas_wrapper* canvas;      // NotNull
