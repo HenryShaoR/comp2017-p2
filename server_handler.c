@@ -1081,7 +1081,13 @@ void generate(char** args, struct client* client,
             return;
         }
 
+        // Set stdout and stderr to the log file
         if (dup2(log_fd, STDOUT_FILENO) < 0) {
+            free(dat);
+            asprintf(ret_val, "0 0 -1");
+            return;
+        }
+        if (dup2(log_fd, STDERR_FILENO) < 0) {
             free(dat);
             asprintf(ret_val, "0 0 -1");
             return;
