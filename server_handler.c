@@ -1126,6 +1126,7 @@ void generate(char** args, struct client* client,
             "-pix_fmt",
             "yuv420p",
             mp4,
+            "-y",
             NULL
         };
         execvp("ffmpeg", argv);
