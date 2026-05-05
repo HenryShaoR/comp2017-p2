@@ -294,7 +294,7 @@ void start(struct system* sys, int conn_fd) {
         {"Login",                login,                2},
         {"Disconnect",           disconnect,           1},
         {"generate",             generate,             6},
-        {"share_canvas",         share_canvas,         2},
+        {"share_canvas",         share_canvas,         3},
         {"barrier",              barrier,              2},
     };
     // Create the epoll to monitor client connections and commands
@@ -1233,10 +1233,99 @@ void generate(char** args, struct client* client,
 void share_canvas(char** args, struct client* client,
     struct system* sys, char** ret_val) {
 
-    (void) args;
-    (void) client;
-    (void) sys;
-    (void) ret_val;
+    size_t canvas_id = 0;
+
+    int err = parse_size_t(args[1], &canvas_id);
+
+    if (err != 0) {
+        asprintf(ret_val, "-2");
+        return;
+    }
+
+    struct node* canvas_node =
+        get(canvas_wrapper_node, sys->canvases, &canvas_id);
+
+    if (canvas_node == NULL) {
+        asprintf(ret_val, "-2");
+        return;
+    }
+
+    struct canvas_wrapper* canvas = canvas_node->data;
+
+    if (canvas->owner_id == client->pid) {
+        // Owner
+
+        if (strcmp(client->username, args[2]) == 0) {
+            // Adding him/herself as a collaborator
+            asprintf(ret_val, "-2");
+            return;
+        }
+
+        // Adding another client as a collaborator
+        struct node* curr = sys->clients->head;
+        while (curr != NULL) {
+            struct client* curr_client = curr->data;
+            if (strcmp(curr_client->username, args[2]) == 0) {
+                struct pid_wrapper* pid_wrapper =
+                    malloc(sizeof(struct pid_wrapper));
+                if (pid_wrapper == NULL) {
+                    asprintf(ret_val, "-3");
+                    return;
+                }
+
+                pid_wrapper->pid = curr_client->pid;
+                int err1 = append(canvas->editor_id, pid_wrapper);
+                if (err1 != 0) {
+                    free(pid_wrapper);
+                    asprintf(ret_val, "-3");
+                    return;
+                }
+                asprintf(ret_val, "0");
+                return;
+            }
+            curr = curr->next;
+        }
+        asprintf(ret_val, "-2");
+        return;
+    }
+    // Not owner
+    if (get(pid_wrapper_node, canvas->editor_id, &(client->pid)) == NULL) {
+        // New collaborator
+
+        // Check if the provided creator username is correct
+        struct node* creator_node =
+            get(client_node, sys->clients, &(canvas->owner_id));
+        if (creator_node == NULL) {
+            // Creator has disconnected/cannot be found
+            asprintf(ret_val, "-2");
+            return;
+        }
+        struct client* creator = creator_node->data;
+        if (strcmp(creator->username, args[2]) != 0) {
+            // Username is not the creator
+            asprintf(ret_val, "-2");
+            return;
+        }
+
+        // Add new collaborator
+        struct pid_wrapper* pid_wrapper = malloc(sizeof(struct pid_wrapper));
+        if (pid_wrapper == NULL) {
+            asprintf(ret_val, "-3");
+            return;
+        }
+
+        pid_wrapper->pid = client->pid;
+        int err2 = append(canvas->editor_id, pid_wrapper);
+        if (err2 != 0) {
+            free(pid_wrapper);
+            asprintf(ret_val, "-3");
+            return;
+        }
+        asprintf(ret_val, "0");
+        return;
+    }
+    // Already a collaborator
+    asprintf(ret_val, "-2");
 }
 
 void barrier(char** args, struct client* client,
