@@ -20,6 +20,6 @@ animate_client: animate_client.c client_utils.c
 	gcc $(CFLAGS) $^ -o $@
 
 clean:
-	rm -f animate_server animate_client
+	rm -f animate_server animate_client FIFO_*
 
 all: default

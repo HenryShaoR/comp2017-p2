@@ -74,16 +74,14 @@ int main(int argc, char** argv, char** envp) {
         open(s2c, O_RDONLY)
     };
 
-    if (fd[0] == -1 || fd[1] == -1) {
-        free(c2s);
-        free(s2c);
-        perror("open");
-        exit(1);
-    }
-
     // Free strings
     free(c2s);
     free(s2c);
+
+    if (fd[0] == -1 || fd[1] == -1) {
+        perror("open");
+        exit(1);
+    }
 
     const struct {
         char* match;
@@ -130,6 +128,10 @@ int main(int argc, char** argv, char** envp) {
 
             if (n > 0) {
                 write(fd[0], line, n);
+                if (strcmp(line, "Disconnect\n") == 0) {
+                    free(line);
+                    break;
+                }
             }
             free(line);
         }
@@ -154,11 +156,17 @@ int main(int argc, char** argv, char** envp) {
                         break;
                     }
                 }
-                if (printed == 0 && strncmp(buf, "0 ", 2) == 0) {
-                    printf("Success %s\n", buf + 2);
+                if (printed == 0) {
+                    if (strncmp(buf, "0 ", 2) == 0) {
+                        printf("Success %s\n", buf + 2);
+                    } else {
+                        printf("%s\n", buf);
+                    }
                 }
             }
         }
     }
+    close(fd[0]);
+    close(fd[1]);
     return status;
 }

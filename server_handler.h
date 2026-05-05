@@ -12,11 +12,20 @@ struct handler {
     int argc;  // Include the name
 };
 
-void start(struct system* sys);
+// Client management
+void register_client(struct system* sys, int conn_fd, int epfd);
+void unregister_client(struct client* client, struct system* sys,
+    int epfd);
+void unregister_terminated_clients(struct system* sys, int epfd);
+void process_messages(const struct handler* HANDLERS,
+    struct client* client, struct system* sys, int epfd);
 
+// Entry point
+void start(struct system* sys, int conn_fd);
 void handle_rpc(const struct handler* HANDLERS, const char* cmd,
     struct client* client, struct system* sys, char** ret_val);
 
+// Handlers
 void create_canvas(char** args, struct client* client,
     struct system* sys, char** ret_val);
 void destroy_canvas(char** args, struct client* client,

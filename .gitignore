@@ -4,5 +4,6 @@ animate_client
 animate_server
 .DS_Store
 .clang-tidy
+users.txt
 
 FIFO_*
