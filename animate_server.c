@@ -47,14 +47,15 @@ struct system* init(size_t pool_size, char** envp) {
         exit(1);
     }
     // Initial values
-    sys -> clients = clients;
-    sys -> canvases = canvases;
-    sys -> sprites = sprites;
-    sys -> canvas_id = 1;
-    sys -> sprite_id = 1;
-    sys -> placement_id = 1;
-    sys -> threads = threads;
-    sys -> pool_size = pool_size;
+    sys->clients = clients;
+    sys->canvases = canvases;
+    sys->sprites = sprites;
+    sys->canvas_id = 1;
+    sys->sprite_id = 1;
+    sys->placement_id = 1;
+    sys->threads = threads;
+    sys->pool_size = pool_size;
+    sys->epoll_fd = -1;
 
     return sys;
 }
