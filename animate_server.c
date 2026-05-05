@@ -24,6 +24,9 @@ void connect(int sig, siginfo_t* info, void* ptr) {
 }
 
 struct system* init(size_t pool_size, char** envp) {
+
+    (void) envp;
+
     // Initialise system and data storage
     struct system* sys = malloc(sizeof(struct system));
     struct linked_list* clients = new_list();
@@ -50,7 +53,6 @@ struct system* init(size_t pool_size, char** envp) {
     sys -> canvas_id = 0;
     sys -> sprite_id = 0;
     sys -> placement_id = 0;
-    sys -> envp = envp;
     sys -> threads = threads;
     sys -> pool_size = pool_size;
 
