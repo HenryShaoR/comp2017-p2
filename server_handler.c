@@ -12,6 +12,7 @@
 #include <sys/types.h>
 #include <time.h>
 #include <unistd.h>
+#include <wait.h>
 
 #include <animate/animate.h>
 
@@ -394,6 +395,8 @@ void create_canvas(char** args, struct client* client,
     }
 
     canvas_wrapper->id = sys->canvas_id;
+    canvas_wrapper->width = width;
+    canvas_wrapper->height = height;
     canvas_wrapper->obj = canvas;
     canvas_wrapper->owner_id = client->pid;
     canvas_wrapper->editor_id = editors;
@@ -422,7 +425,7 @@ void destroy_canvas(char** args, struct client* client,
 
     int err = parse_size_t(args[1], &canvas_id);
 
-    if (err == -3) {
+    if (err != 0) {
         asprintf(ret_val, "-2");
         return;
     }
@@ -633,7 +636,7 @@ void destroy_sprite(char** args, struct client* client,
 
     int err = parse_size_t(args[1], &sprite_id);
 
-    if (err == -3) {
+    if (err != 0) {
         asprintf(ret_val, "-2");
         return;
     }
@@ -973,10 +976,175 @@ void disconnect(char** args, struct client* client,
 void generate(char** args, struct client* client,
     struct system* sys, char** ret_val) {
 
-    (void) args;
+    size_t canvas_id = 0;
+    char* filename = NULL;
+    size_t start = 0;
+    size_t end = 0;
+    size_t rate = 0;
+
+    int err1 = parse_size_t(args[1], &canvas_id);
+    filename =              args[2];
+    int err2 = parse_size_t(args[3], &start);
+    int err3 = parse_size_t(args[4], &end);
+    int err4 = parse_size_t(args[5], &rate);
+
+    if (err1 != 0 || err2 != 0 || err3 != 0 || err4 != 0 || rate == 0) {
+        asprintf(ret_val, "-2");
+        return;
+    }
+
+    struct node* canvas_node =
+        get(canvas_wrapper_node, sys->canvases, &canvas_id);
+
+    if (canvas_node == NULL) {
+        asprintf(ret_val, "-2");
+        return;
+    }
+
+    struct canvas_wrapper* canvas = canvas_node->data;
+
+    // TODO: Auth check
     (void) client;
-    (void) sys;
-    (void) ret_val;
+    if (false) {
+        // Auth check fail
+        asprintf(ret_val, "-2");
+        return;
+    }
+
+    // Construct dat file name
+    char *dat = malloc(strlen(filename) + 5);
+    if (dat == NULL) {
+        // Fail to malloc
+        asprintf(ret_val, "-3");
+        return;
+    }
+    strcpy(dat, filename);
+    strcat(dat, ".dat");
+
+    // Open dat file
+    FILE* dat_file = fopen(dat, "ab");
+    if (dat_file == NULL) {
+        // Fail to open dat file
+        free(dat);
+        asprintf(ret_val, "0 -1");
+        return;
+    }
+
+    // Store bytes
+    size_t frame_size = animate_frame_size_bytes(canvas->obj);
+    for (size_t i = start * rate; i < end * rate; i++) {
+        // Generate frame
+        void* frame_bytes = malloc(frame_size);
+
+        if (frame_bytes == NULL) {
+            fclose(dat_file);
+            free(dat);
+            asprintf(ret_val, "-3");
+            return;
+        }
+
+        animate_generate_frame(canvas->obj, i, rate, frame_bytes);
+        size_t bytes_written =
+            fwrite(frame_bytes, 1, frame_size, dat_file);
+
+        free(frame_bytes);
+
+        if (bytes_written != frame_size) {
+            fclose(dat_file);
+            free(dat);
+            asprintf(ret_val, "0 -1");
+            return;
+        }
+    }
+    fclose(dat_file);
+
+    pid_t pid = fork();
+    if (pid == 0) {
+        // Child
+        // Construct log file name
+        char *log = malloc(strlen(filename) + 5);
+        if (log == NULL) {
+            free(dat);
+            asprintf(ret_val, "-3");
+            return;
+        }
+        strcpy(log, filename);
+        strcat(log, ".log");
+
+        // Open log file
+        int log_fd = open(log, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        free(log);
+
+        if (log_fd < 0) {
+            free(dat);
+            asprintf(ret_val, "0 0 -1");
+            return;
+        }
+
+        if (dup2(log_fd, STDOUT_FILENO) < 0) {
+            free(dat);
+            asprintf(ret_val, "0 0 -1");
+            return;
+        }
+        close(log_fd);
+
+        // Construct resolution string
+        char* resolution;
+        asprintf(&resolution, "%llux%llu", (unsigned long long)
+            canvas->width, (unsigned long long) canvas->height);
+        if (resolution == NULL) {
+            free(dat);
+            asprintf(ret_val, "-3");
+            return;
+        }
+
+        // Construct mp4 file name
+        char *mp4 = malloc(strlen(filename) + 5);
+        if (mp4 == NULL) {
+            free(dat);
+            asprintf(ret_val, "-3");
+            return;
+        }
+        strcpy(mp4, filename);
+        strcat(mp4, ".mp4");
+
+        // TODO: execute ffmpeg
+        char *argv[] = {
+            "ffmpeg",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgba",
+            "-s",
+            resolution,
+            "-framerate",
+            args[5],
+            "-i",
+            dat,
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            mp4,
+            NULL
+        };
+        execvp("ffmpeg", argv);
+
+        // ffmpeg error
+        free(dat);
+        free(mp4);
+        free(resolution);
+        asprintf(ret_val, "0 0 -1");
+        return;
+    }
+    free(dat);
+    if (pid < 0) {
+        asprintf(ret_val, "-3");
+        return;
+    }
+    // Parent
+    waitpid(pid, NULL, 0);
+    asprintf(ret_val, "0 0 0");
 }
 
 void share_canvas(char** args, struct client* client,

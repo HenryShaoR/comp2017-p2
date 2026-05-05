@@ -7,3 +7,6 @@ animate_server
 users.txt
 
 FIFO_*
+*.dat
+*.log
+*.mp4

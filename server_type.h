@@ -40,6 +40,10 @@ struct client {
 
 struct canvas_wrapper {
     size_t id;
+
+    size_t width;
+    size_t height;
+
     struct canvas* obj;                 // NotNull
 
     pid_t owner_id;
@@ -69,9 +73,8 @@ struct system {
     size_t canvas_id;
     size_t sprite_id;
     size_t placement_id;
-    char** envp;
-    pthread_t* threads;
     size_t pool_size;
+    pthread_t* threads;
 };
 
 #endif //SERVER_TYPE_H

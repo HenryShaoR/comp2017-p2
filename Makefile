@@ -1,7 +1,7 @@
 CFLAGS := -Wall -Wextra
 SERVER_SRC := animate_server.c server_handler.c server_utils.c server_shudown.c
 
-.PHONY: default libanimate clean all
+.PHONY: default libanimate clean rm_tmp all
 
 default: animate_server animate_client
 
@@ -20,6 +20,9 @@ animate_client: animate_client.c client_utils.c
 	gcc $(CFLAGS) $^ -o $@
 
 clean:
-	rm -f animate_server animate_client FIFO_*
+	rm -f animate_server animate_client
+
+rm_tmp:
+	rm -f animate_server animate_client FIFO_* *.dat *.log *.mp4
 
 all: default
