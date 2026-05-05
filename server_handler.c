@@ -16,6 +16,7 @@
 
 #include <animate/animate.h>
 
+#include "server_access_check.h"
 #include "server_type.h"
 #include "server_utils.h"
 
@@ -440,10 +441,9 @@ void destroy_canvas(char** args, struct client* client,
 
     struct canvas_wrapper* canvas = canvas_node->data;
 
-    if (canvas->owner_id != client->pid &&
-        get(client_node, canvas->editor_id, &(client->pid)) == NULL) {
+    if (!canvas_permission(canvas, client)) {
         // Assume everyone has access can delete the canvas.
-        // Auth check failed
+        // No permission
         asprintf(ret_val, "-2");
         return;
     }
@@ -463,8 +463,6 @@ void destroy_canvas(char** args, struct client* client,
     while (curr_placement_node != NULL) {
         // traverse all placements on the canvas
         struct placement_wrapper* curr_placement = curr_placement_node->data;
-        // decrease the use count of the sprite by 1
-        (curr_placement->sprite->use_count)--;
         // delegate to libanimate
         animate_destroy_placement(curr_placement->obj);
         curr_placement_node = curr_placement_node->next;
@@ -482,8 +480,6 @@ void destroy_canvas(char** args, struct client* client,
 
 void create_sprite(char** args, struct client* client,
     struct system* sys, char** ret_val) {
-
-    (void) client;
 
     char* filepath = args[1];
 
@@ -504,8 +500,8 @@ void create_sprite(char** args, struct client* client,
     }
 
     sprite_wrapper->id = sys->sprite_id;
+    sprite_wrapper->owner_id = client->pid;
     sprite_wrapper->obj = sprite;
-    sprite_wrapper->use_count = 0;
 
     (sys->sprite_id)++;
     int err = append(sys->sprites, sprite_wrapper);
@@ -522,8 +518,6 @@ void create_sprite(char** args, struct client* client,
 
 void create_rectangle(char** args, struct client* client,
     struct system* sys, char** ret_val) {
-
-    (void) client;
 
     size_t width = 0;
     size_t height = 0;
@@ -557,8 +551,8 @@ void create_rectangle(char** args, struct client* client,
     }
 
     sprite_wrapper->id = sys->sprite_id;
+    sprite_wrapper->owner_id = client->pid;
     sprite_wrapper->obj = sprite;
-    sprite_wrapper->use_count = 0;
 
     (sys->sprite_id)++;
     int err = append(sys->sprites, sprite_wrapper);
@@ -574,8 +568,6 @@ void create_rectangle(char** args, struct client* client,
 
 void create_circle(char** args, struct client* client,
     struct system* sys, char** ret_val) {
-
-    (void) client;
 
     size_t radius = 0;
     color_t c = 0;
@@ -607,8 +599,8 @@ void create_circle(char** args, struct client* client,
     }
 
     sprite_wrapper->id = sys->sprite_id;
+    sprite_wrapper->owner_id = client->pid;
     sprite_wrapper->obj = sprite;
-    sprite_wrapper->use_count = 0;
 
     (sys->sprite_id)++;
     int err = append(sys->sprites, sprite_wrapper);
@@ -647,6 +639,12 @@ void destroy_sprite(char** args, struct client* client,
 
     struct sprite_wrapper* sprite_wrapper = sprite_node->data;
 
+    if (!sprite_permission(sprite_wrapper, client)) {
+        // No permission
+        asprintf(ret_val, "-2");
+        return;
+    }
+
     if (animate_destroy_sprite(sprite_wrapper->obj)) {
         // error
         asprintf(ret_val, "0 1");
@@ -659,8 +657,6 @@ void destroy_sprite(char** args, struct client* client,
 
 void place_sprite(char** args, struct client* client,
     struct system* sys, char** ret_val) {
-
-    (void) client;
 
     size_t canvas_id = 0;
     size_t sprite_id = 0;
@@ -690,6 +686,18 @@ void place_sprite(char** args, struct client* client,
     struct canvas_wrapper* canvas = canvas_node->data;
     struct sprite_wrapper* sprite = sprite_node->data;
 
+    if (!canvas_permission(canvas, client)) {
+        // No permission
+        asprintf(ret_val, "-2");
+        return;
+    }
+
+    if (!sprite_permission(sprite, client)) {
+        // No permission
+        asprintf(ret_val, "-2");
+        return;
+    }
+
     struct sprite_placement* placement = animate_place_sprite(
         canvas->obj, sprite->obj, x, y);
 
@@ -707,11 +715,11 @@ void place_sprite(char** args, struct client* client,
     }
 
     placement_wrapper->id = sys->placement_id;
+    placement_wrapper->owner_id = client->pid;
     placement_wrapper->obj = placement;
     placement_wrapper->canvas = canvas;
     placement_wrapper->sprite = sprite;
 
-    (sprite->use_count)++;
     int err = append(canvas->placements, placement_wrapper);
 
     if (err != 0) {
@@ -746,6 +754,13 @@ void placement_up(char** args, struct client* client,
     }
 
     struct placement_wrapper* placement = placement_node->data;
+
+    if (!placement_permission(placement, client)) {
+        // No permission
+        asprintf(ret_val, "-2");
+        return;
+    }
+
     animate_placement_up(placement->obj);
     asprintf(ret_val, "0");
 }
@@ -772,6 +787,13 @@ void placement_down(char** args, struct client* client,
     }
 
     struct placement_wrapper* placement = placement_node->data;
+
+    if (!placement_permission(placement, client)) {
+        // No permission
+        asprintf(ret_val, "-2");
+        return;
+    }
+
     animate_placement_down(placement->obj);
     asprintf(ret_val, "0");
 }
@@ -798,6 +820,13 @@ void placement_top(char** args, struct client* client,
     }
 
     struct placement_wrapper* placement = placement_node->data;
+
+    if (!placement_permission(placement, client)) {
+        // No permission
+        asprintf(ret_val, "-2");
+        return;
+    }
+
     animate_placement_top(placement->obj);
     asprintf(ret_val, "0");
 }
@@ -824,6 +853,13 @@ void placement_bottom(char** args, struct client* client,
     }
 
     struct placement_wrapper* placement = placement_node->data;
+
+    if (!placement_permission(placement, client)) {
+        // No permission
+        asprintf(ret_val, "-2");
+        return;
+    }
+
     animate_placement_bottom(placement->obj);
     asprintf(ret_val, "0");
 }
@@ -850,10 +886,15 @@ void destroy_placement(char** args, struct client* client,
     }
 
     struct placement_wrapper* placement = placement_node->data;
+
+    if (!placement_permission(placement, client)) {
+        // No permission
+        asprintf(ret_val, "-2");
+        return;
+    }
+
     // delegate to libanimate
     animate_destroy_placement(placement->obj);
-    // update the linked sprite and canvas
-    (placement->sprite->use_count)--;
     remove_node(placement->canvas->placements, placement_node);
 
     asprintf(ret_val, "0");
@@ -889,6 +930,13 @@ void set_animation_params(char** args, struct client* client,
     }
 
     struct placement_wrapper* placement = placement_node->data;
+
+    if (!placement_permission(placement, client)) {
+        // No permission
+        asprintf(ret_val, "-2");
+        return;
+    }
+
     // delegate to libanimate
     animate_set_animation_params(placement->obj, vx, vy, ax, ay);
 
@@ -999,10 +1047,8 @@ void generate(char** args, struct client* client,
 
     struct canvas_wrapper* canvas = canvas_node->data;
 
-    // TODO: Auth check
-    (void) client;
-    if (false) {
-        // Auth check fail
+    if (!canvas_permission(canvas, client)) {
+        // No permission
         asprintf(ret_val, "-2");
         return;
     }
