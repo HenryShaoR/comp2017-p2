@@ -32,7 +32,7 @@
 
 // Client management
 
-void register_client(struct system* sys, int conn_fd, int epfd) {
+void register_client(struct system* sys, int conn_fd) {
     pid_t pid;
     ssize_t n = read(conn_fd, &pid, sizeof(pid));
     if (n != sizeof(pid)) {
@@ -119,7 +119,8 @@ void register_client(struct system* sys, int conn_fd, int epfd) {
     // Fail to open the FIFO
     if (s2c_fd == -1) {
         perror("open s2c");
-        unregister_client(client, sys, epfd);
+        unregister_client(client, sys);
+        close_client_s2c(client);
         return;
     }
 
@@ -131,40 +132,87 @@ void register_client(struct system* sys, int conn_fd, int epfd) {
         .events = EPOLLIN,
         .data.ptr = client,
     };
-    if (epoll_ctl(epfd, EPOLL_CTL_ADD, c2s_fd, &ev) == -1) {
+    if (epoll_ctl(sys->epoll_fd, EPOLL_CTL_ADD, c2s_fd, &ev) == -1) {
         perror("epoll_ctl ADD c2s");
-        unregister_client(client, sys, epfd);
+        unregister_client(client, sys);
+        close_client_s2c(client);
     }
 }
 
-void unregister_client(struct client* client, struct system* sys,
-    int epfd) {
+void unregister_client(struct client* client, struct system* sys) {
+    // Remove client resources
+    pid_t pid = client->pid;
+    // Remove created placements and from canvases editor lists
+    struct node* curr_canvas = sys->canvases->head;
+    while (curr_canvas != NULL) {
+        struct canvas_wrapper* canvas = curr_canvas->data;
+        struct node* pid_node = get(pid_wrapper_node, canvas->editor_id, &pid);
 
-    // Delete the c2s FIFO from epoll
-    if (client->c2s != -1) {
-        epoll_ctl(epfd, EPOLL_CTL_DEL, client->c2s, NULL);
+        // Remove from editor list
+        if (pid_node != NULL) {
+            remove_node(sys->canvases, pid_node);
+        }
+
+        // Not the owner any more, but others can still use the canvas
+        if (canvas->owner_id == pid) {
+            canvas->owner_id = -1;
+        }
+
+        // Remove the placements created
+        struct node* curr_placement = canvas->placements->head;
+        while (curr_placement != NULL) {
+            struct node* next = curr_placement->next;
+            struct placement_wrapper* placement = curr_placement->data;
+            if (placement->owner_id == pid) {
+                animate_destroy_placement(placement->obj);
+                remove_node(canvas->placements, curr_placement);
+            }
+            curr_placement = next;
+        }
+        curr_canvas = curr_canvas->next;
     }
 
-    // Remove the client node from the system
-    struct node* node = get(client_node, sys->clients, &(client->pid));
-    if (node != NULL) {
-        remove_node(sys->clients, node);
+    // Remove created sprites
+    struct node* curr_sprite = sys->sprites->head;
+    while (curr_sprite != NULL) {
+        struct node* next = curr_sprite->next;
+        struct sprite_wrapper* sprite = curr_sprite->data;
+        if (sprite->owner_id == pid) {
+            animate_destroy_sprite(sprite->obj);
+            remove_node(sys->sprites, curr_sprite);
+        }
+        curr_sprite = next;
     }
 
-    // Close all FIFOs
+    // Remove client from the system list
+    struct node* client_n = get(client_node, sys->clients, &pid);
+    if (client_n != NULL) {
+        remove_node(sys->clients, client_n);
+    }
+
+    // Close c2s
     if (client->c2s != -1) {
+        // Delete the c2s FIFO from epoll
+        epoll_ctl(sys->epoll_fd, EPOLL_CTL_DEL, client->c2s, NULL);
+        // Close c2s FIFO
         close(client->c2s);
-    }
-    if (client->s2c != -1) {
-        close(client->s2c);
     }
 
     // Free heap resources
     free(client->username);
+
+    // client will be used to send the final ret_val
+    // through s2c and be freed in close_client_s2c
+}
+
+void close_client_s2c(struct client* client) {
+    if (client->s2c != -1) {
+        close(client->s2c);
+    }
     free(client);
 }
 
-void unregister_terminated_clients(struct system* sys, int epfd) {
+void unregister_terminated_clients(struct system* sys) {
     struct node* curr = sys->clients->head;
     while (curr != NULL) {
         // Iterate through all clients
@@ -173,27 +221,30 @@ void unregister_terminated_clients(struct system* sys, int epfd) {
 
         if (kill(client->pid, 0) == -1 && errno == ESRCH) {
             // If sending signal fails (client disconnects abnormally)
-            unregister_client(client, sys, epfd);  // Unregister the client
+            unregister_client(client, sys);  // Unregister the client
+            close_client_s2c(client);
         }
         curr = next;
     }
 }
 
 void process_messages(const struct handler* HANDLERS,
-struct client* client, struct system* sys, int epfd) {
+    struct client* client, struct system* sys) {
     // Read from the user's c2s FIFO
     char buf[MAX_BUF_SIZE];
     ssize_t n = read(client->c2s, buf, sizeof(buf) - 1);
     if (n == 0) {
         // Client fails to send any data
-        unregister_client(client, sys, epfd);
+        unregister_client(client, sys);
+        close_client_s2c(client);
         return;
     }
     if (n < 0) {
         // Fail to read from the FIFO
         if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) return;
         perror("read c2s");
-        unregister_client(client, sys, epfd);
+        unregister_client(client, sys);
+        close_client_s2c(client);
         return;
     }
     buf[n] = '\0';
@@ -210,21 +261,13 @@ struct client* client, struct system* sys, int epfd) {
         if (ret_val != NULL) {
             // Include the trailing \0
             write(client->s2c, ret_val, strlen(ret_val) + 1);
+            free(ret_val);
 
             // Handle disconnection: close pipes
-            if (strcmp(cmd, "Disconnect") == 0 && strcmp(ret_val, "0") == 0) {
-                free(ret_val);
-                if (client->c2s != -1) {
-                    epoll_ctl(epfd, EPOLL_CTL_DEL, client->c2s, NULL);
-                    close(client->c2s);
-                }
-                if (client->s2c != -1) {
-                    close(client->s2c);
-                }
-                free(client);
+            if (strcmp(cmd, "Disconnect") == 0) {
+                close_client_s2c(client);
                 return;
             }
-            free(ret_val);
         }
         // Next command
         cmd = strtok_r(NULL, "\n", &save_ptr);
@@ -255,21 +298,22 @@ void start(struct system* sys, int conn_fd) {
         {"barrier",              barrier,              2},
     };
     // Create the epoll to monitor client connections and commands
-    int epfd = epoll_create1(EPOLL_CLOEXEC);
-    if (epfd == -1) {
+    int epoll_fd = epoll_create1(EPOLL_CLOEXEC);
+    if (epoll_fd == -1) {
         perror("epoll_create1");
         return;
     }
+    sys->epoll_fd = epoll_fd;
 
     struct epoll_event ev = {
         .events = EPOLLIN,
         .data.ptr = NULL,  // NULL: connection pipe; otherwise: struct client*
     };
 
-    if (epoll_ctl(epfd, EPOLL_CTL_ADD, conn_fd, &ev) == -1) {
+    if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, conn_fd, &ev) == -1) {
         // Fail to add the connection pipe fd into the epoll
         perror("epoll_ctl ADD conn_fd");
-        close(epfd);
+        close(epoll_fd);
         return;
     }
 
@@ -278,7 +322,7 @@ void start(struct system* sys, int conn_fd) {
     while (1) {
         // Wait for any new connections/commands
         // Timeout to check if a client terminates ungracefully.
-        int n = epoll_wait(epfd, events, EPOLL_MAX_EVENTS,
+        int n = epoll_wait(epoll_fd, events, EPOLL_MAX_EVENTS,
             HANDSHAKE_INTERVAL * 1000);
         if (n == -1) {
             if (errno == EINTR) {
@@ -293,11 +337,11 @@ void start(struct system* sys, int conn_fd) {
         for (int i = 0; i < n; i++) {
             if (events[i].data.ptr == NULL) {
                 // Handle new connection
-                register_client(sys, conn_fd, epfd);
+                register_client(sys, conn_fd);
             } else {
                 // Handle new command
                 struct client* client = events[i].data.ptr;
-                process_messages(HANDLERS, client, sys, epfd);
+                process_messages(HANDLERS, client, sys);
             }
         }
 
@@ -305,12 +349,12 @@ void start(struct system* sys, int conn_fd) {
         time_t now = time(NULL);
         // Handshake only once per interval to ensure no overhead to the client
         if (now - last_handshake >= HANDSHAKE_INTERVAL) {
-            unregister_terminated_clients(sys, epfd);
+            unregister_terminated_clients(sys);
             last_handshake = now;
         }
     }
     // Failure occurred
-    close(epfd);
+    close(epoll_fd);
 }
 
 void handle_rpc(const struct handler* HANDLERS, const char* cmd,
@@ -1003,17 +1047,7 @@ void disconnect(char** args, struct client* client,
     struct system* sys, char** ret_val) {
 
     (void) args;
-
-    struct node* client_n = get(client_node, sys->clients, &(client->pid));
-    if (client_n == NULL) {
-        // unexpected exception
-        asprintf(ret_val, "-3");
-        return;
-    }
-    remove_node(sys->clients, client_n);
-    free(client->username);
-    client->username = NULL;
-    // client to be used in process_messages to close all connection
+    unregister_client(client, sys);
     asprintf(ret_val, "0");
 }
 

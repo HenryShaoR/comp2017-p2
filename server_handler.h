@@ -13,12 +13,12 @@ struct handler {
 };
 
 // Client management
-void register_client(struct system* sys, int conn_fd, int epfd);
-void unregister_client(struct client* client, struct system* sys,
-    int epfd);
-void unregister_terminated_clients(struct system* sys, int epfd);
+void register_client(struct system* sys, int conn_fd);
+void unregister_client(struct client* client, struct system* sys);
+void close_client_s2c(struct client* client);
+void unregister_terminated_clients(struct system* sys);
 void process_messages(const struct handler* HANDLERS,
-    struct client* client, struct system* sys, int epfd);
+    struct client* client, struct system* sys);
 
 // Entry point
 void start(struct system* sys, int conn_fd);

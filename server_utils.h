@@ -33,6 +33,7 @@ void free_list(struct linked_list* list);
 int canvas_wrapper_node(const void* data, const void* id);
 int sprite_wrapper_node(const void* data, const void* id);
 int placement_wrapper_node(const void* data, const void* id);
+int pid_wrapper_node(const void* data, const void* id);
 int client_node(const void* data, const void* id);
 
 // Parsers

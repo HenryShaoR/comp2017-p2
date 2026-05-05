@@ -179,6 +179,13 @@ int placement_wrapper_node(const void* data, const void* id) {
     return (int) (wrapper->id == *wrapper_id);
 }
 
+int pid_wrapper_node(const void* data, const void* id) {
+    struct pid_wrapper* wrapper = (struct pid_wrapper*) data;
+    pid_t* pid = (pid_t*) id;
+
+    return (int) (wrapper->pid == *pid);
+}
+
 int client_node(const void* data, const void* id) {
     struct client* wrapper = (struct client*) data;
     pid_t* wrapper_id = (pid_t*) id;
