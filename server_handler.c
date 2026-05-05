@@ -376,7 +376,7 @@ void create_canvas(char** args, struct client* client,
     struct canvas* canvas = animate_create_canvas(height, width, bg_color);
 
     if (canvas == NULL) {
-        asprintf(ret_val, "-3");
+        asprintf(ret_val, "0 0");  // Invalid handle
         return;
     }
 
@@ -486,15 +486,11 @@ void create_sprite(char** args, struct client* client,
     (void) client;
 
     char* filepath = args[1];
-    if (access(filepath, F_OK) != 0) {
-        asprintf(ret_val, "-2");
-        return;
-    }
 
     struct sprite* sprite = animate_create_sprite(filepath);
 
     if (sprite == NULL) {
-        asprintf(ret_val, "-3");
+        asprintf(ret_val, "0 0");  // Invalid handle
         return;
     }
 
@@ -547,7 +543,7 @@ void create_rectangle(char** args, struct client* client,
     struct sprite* sprite = animate_create_rectangle(width, height, c, filled);
 
     if (sprite == NULL) {
-        asprintf(ret_val, "-3");
+        asprintf(ret_val, "0 0");  // Invalid handle
         return;
     }
 
@@ -597,7 +593,7 @@ void create_circle(char** args, struct client* client,
     struct sprite* sprite = animate_create_circle(radius, c, filled);
 
     if (sprite == NULL) {
-        asprintf(ret_val, "-3");
+        asprintf(ret_val, "0 0");  // Invalid handle
         return;
     }
 
@@ -698,7 +694,7 @@ void place_sprite(char** args, struct client* client,
         canvas->obj, sprite->obj, x, y);
 
     if (placement == NULL) {
-        asprintf(ret_val, "-3");
+        asprintf(ret_val, "0 0");  // Invalid handle
         return;
     }
 

@@ -50,9 +50,9 @@ struct system* init(size_t pool_size, char** envp) {
     sys -> clients = clients;
     sys -> canvases = canvases;
     sys -> sprites = sprites;
-    sys -> canvas_id = 0;
-    sys -> sprite_id = 0;
-    sys -> placement_id = 0;
+    sys -> canvas_id = 1;
+    sys -> sprite_id = 1;
+    sys -> placement_id = 1;
     sys -> threads = threads;
     sys -> pool_size = pool_size;
 
