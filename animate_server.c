@@ -1,5 +1,4 @@
 #include <fcntl.h>
-#include <iso646.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -176,11 +175,14 @@ struct system* init(size_t pool_size) {
     sys->users = users;
     sys->canvases = canvases;
     sys->sprites = sprites;
+    sys->user_id = 1;
     sys->canvas_id = 1;
     sys->sprite_id = 1;
     sys->placement_id = 1;
-    sys->threads = threads;
-    sys->pool_size = pool_size;
+    // sys->pool_size = pool_size;
+    // sys->threads = threads;
+    // TODO: implement pool threads
+    free(threads);
     sys->epoll_fd = -1;
 
     setup_handler(sys);

@@ -19,14 +19,6 @@ struct linked_list {
 
 // User and session structs
 
-struct client {
-    // deprecated
-    pid_t pid;
-    int c2s;                        // FD
-    int s2c;                        // FD
-    char* username;                 // Nullable, malloc
-};
-
 struct session {
     pid_t pid;
     int c2s;                        // FD
@@ -78,15 +70,14 @@ struct id_wrapper {
 
 struct system {
     struct linked_list* users;      // linked_list<user>    head: not logged in
-    // struct linked_list* clients;    // linked_list<client>
     struct linked_list* canvases;   // linked_list<canvas_wrapper>
     struct linked_list* sprites;    // linked_list<sprite_wrapper>
     size_t user_id;
     size_t canvas_id;
     size_t sprite_id;
     size_t placement_id;
-    size_t pool_size;
-    pthread_t* threads;
+    // size_t pool_size;
+    // pthread_t* threads;
     int epoll_fd;                   // FD
 };
 
