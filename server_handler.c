@@ -290,9 +290,7 @@ void process_messages(const struct handler* HANDLERS,
         // Process one command at each time
 
         char* ret_val = NULL;
-        printf("%s\n", cmd);
         handle_rpc(HANDLERS, cmd, session, sys, &ret_val);
-        printf("out: %s\n", ret_val);
 
         if (ret_val != NULL) {
             // Include the trailing \0
@@ -429,9 +427,7 @@ void handle_rpc(const struct handler* HANDLERS, const char* cmd,
                 asprintf(ret_val, "Not logged in");
                 return;
             }
-            printf("handle\n");
             HANDLERS[i].handle(args, session, sys, ret_val);
-            printf("%s\n", *ret_val);
             free_str_arr(args, split_count);
             free(args);
             return;
