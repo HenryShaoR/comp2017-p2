@@ -1,6 +1,8 @@
 #ifndef SERVER_HANDLER_H
 #define SERVER_HANDLER_H
 
+#include <stdbool.h>
+
 #include "server_type.h"
 
 #define HANDLERS_COUNT (18)

@@ -21,8 +21,8 @@ void free_canvases(struct node* canvas_node) {
     struct linked_list* placements = canvas->placements;
 
     foreach(placements, free_placements);
-    free_list_nodes(placements);
-    free_list_nodes(canvas->editor_id);
+    free_list(placements);
+    free_list(canvas->editor_id);
 
     animate_destroy_canvas(canvas->obj);
 }
@@ -43,9 +43,9 @@ void shutdown(struct system* sys) {
     foreach(sys->canvases, free_canvases);
     foreach(sys->sprites, free_sprites);
 
-    free_list_nodes(sys->clients);
-    free_list_nodes(sys->canvases);
-    free_list_nodes(sys->sprites);
+    free_list(sys->clients);
+    free_list(sys->canvases);
+    free_list(sys->sprites);
 
     for (size_t i = 0; i < sys->pool_size; i++) {
         pthread_cancel(sys->threads[i]);

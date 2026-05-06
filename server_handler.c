@@ -145,12 +145,13 @@ void unregister_client(struct client* client, struct system* sys) {
     // Remove created placements and from canvases editor lists
     struct node* curr_canvas = sys->canvases->head;
     while (curr_canvas != NULL) {
+        struct node* next_canvas = curr_canvas->next;
         struct canvas_wrapper* canvas = curr_canvas->data;
         struct node* pid_node = get(pid_wrapper_node, canvas->editor_id, &pid);
 
         // Remove from editor list
         if (pid_node != NULL) {
-            remove_node(sys->canvases, pid_node);
+            remove_node(canvas->editor_id, pid_node);
         }
 
         // Not the owner any more, but others can still use the canvas
@@ -161,15 +162,26 @@ void unregister_client(struct client* client, struct system* sys) {
         // Remove the placements created
         struct node* curr_placement = canvas->placements->head;
         while (curr_placement != NULL) {
-            struct node* next = curr_placement->next;
+            struct node* next_placement = curr_placement->next;
             struct placement_wrapper* placement = curr_placement->data;
             if (placement->owner_id == pid) {
+                // Remove the current user's placements
                 animate_destroy_placement(placement->obj);
                 remove_node(canvas->placements, curr_placement);
             }
-            curr_placement = next;
+            curr_placement = next_placement;
         }
-        curr_canvas = curr_canvas->next;
+
+        // Remove unused canvas
+        if (canvas->owner_id == -1 && canvas->editor_id->size == 0) {
+            animate_destroy_canvas(canvas->obj);
+            remove_node(sys->canvases, curr_canvas);
+            free_list(canvas->placements);
+            free_list(canvas->editor_id);
+            free(canvas);
+        }
+
+        curr_canvas = next_canvas;
     }
 
     // Remove created sprites
@@ -196,6 +208,7 @@ void unregister_client(struct client* client, struct system* sys) {
         epoll_ctl(sys->epoll_fd, EPOLL_CTL_DEL, client->c2s, NULL);
         // Close c2s FIFO
         close(client->c2s);
+        client->c2s = -1;
     }
 
     // Free heap resources
@@ -206,6 +219,9 @@ void unregister_client(struct client* client, struct system* sys) {
 }
 
 void close_client_s2c(struct client* client) {
+    if (client == NULL) {
+        return;
+    }
     if (client->s2c != -1) {
         close(client->s2c);
     }
@@ -230,6 +246,9 @@ void unregister_terminated_clients(struct system* sys) {
 
 void process_messages(const struct handler* HANDLERS,
     struct client* client, struct system* sys) {
+    if (client == NULL || client->c2s == -1) {
+        return;
+    }
     // Read from the user's c2s FIFO
     char buf[MAX_BUF_SIZE];
     ssize_t n = read(client->c2s, buf, sizeof(buf) - 1);
@@ -241,7 +260,9 @@ void process_messages(const struct handler* HANDLERS,
     }
     if (n < 0) {
         // Fail to read from the FIFO
-        if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) return;
+        if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
+            return;
+        }
         perror("read c2s");
         unregister_client(client, sys);
         close_client_s2c(client);
@@ -384,7 +405,9 @@ void handle_rpc(const struct handler* HANDLERS, const char* cmd,
                 asprintf(ret_val, "-1");
                 return;
             }
-            if ((strcmp(args[0], "Login") != 0) && (client->username == NULL)) {
+            if ((strcmp(args[0], "Login") != 0) &&
+                (strcmp(args[0], "Disconnect") != 0) &&
+                (client->username == NULL)) {
                 // user performs operation before log in
                 free_str_arr(args, split_count);
                 free(args);
@@ -516,8 +539,8 @@ void destroy_canvas(char** args, struct client* client,
 
     remove_node(sys->canvases, canvas_node);
 
-    free_list_nodes(placements);
-    free_list_nodes(canvas->editor_id);
+    free_list(placements);
+    free_list(canvas->editor_id);
     free(canvas);
     asprintf(ret_val, "0");
 }

@@ -25,7 +25,6 @@ struct node* get(cmp fn, const struct linked_list* list, const void* id);
 struct node* get_placement(const struct linked_list* canvases,
     const size_t* id);
 void foreach(const struct linked_list* list, op fn);
-void free_list_nodes(struct linked_list* list);
 void free_list(struct linked_list* list);
 
 // Concrete cmp functions

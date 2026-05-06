@@ -11,3 +11,7 @@ FIFO_*
 *.dat
 *.log
 *.mp4
+*.bmp
+*.jpg
+*.jpeg
+*.png
