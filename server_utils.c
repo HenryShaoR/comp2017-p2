@@ -125,21 +125,6 @@ void foreach(const struct linked_list* list, const op fn) {
     }
 }
 
-void free_list_nodes(struct linked_list* list) {
-    if (list == NULL) {
-        return;
-    }
-
-    struct node* curr = list->head;
-    while (curr != NULL) {
-        struct node* next = curr->next;
-        remove_node(list, curr);
-        curr = next;
-    }
-
-    free(list);
-}
-
 void free_list(struct linked_list* list) {
     if (list == NULL) {
         return;
@@ -148,7 +133,6 @@ void free_list(struct linked_list* list) {
     struct node* curr = list->head;
     while (curr != NULL) {
         struct node* next = curr->next;
-        free(curr->data);
         remove_node(list, curr);
         curr = next;
     }
