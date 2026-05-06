@@ -3,20 +3,20 @@
 #include "server_utils.h"
 
 int canvas_permission(const struct canvas_wrapper* canvas,
-    const struct client* client) {
+    const struct user* user) {
 
-    return canvas->owner_id == client->pid || 
-        get(client_node, canvas->editor_id, &(client->pid)) != NULL;
+    return canvas->owner_id == user->id ||
+        get(session_node, canvas->editor_id, &(user->id)) != NULL;
 }
 
 int sprite_permission(const struct sprite_wrapper* sprite,
-    const struct client* client) {
+    const struct user* user) {
 
-    return sprite->owner_id == client->pid;
+    return sprite->owner_id == user->id;
 }
 
 int placement_permission(const struct placement_wrapper* placement, 
-    const struct client* client) {
+    const struct user* user) {
     
-    return placement->owner_id == client->pid;
+    return placement->owner_id == user->id;
 }

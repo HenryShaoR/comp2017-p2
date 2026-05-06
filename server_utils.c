@@ -22,13 +22,12 @@ struct linked_list* new_list() {
     return list;
 }
 
-int insert(struct linked_list* list, struct node* after, void* new_data) {
-    struct node* new_node = malloc(sizeof(struct node));
-    if (!new_node) {
+int insert_node(struct linked_list* list, struct node* after,
+    struct node* new_node) {
+    if (new_node == NULL) {
         return -3;
     }
 
-    new_node->data = new_data;
     new_node->prev = after;
 
     if (after) {
@@ -49,11 +48,46 @@ int insert(struct linked_list* list, struct node* after, void* new_data) {
     return 0;
 }
 
+int insert(struct linked_list* list, struct node* after, void* new_data) {
+    struct node* new_node = malloc(sizeof(struct node));
+    if (!new_node) {
+        return -3;
+    }
+
+    new_node->data = new_data;
+    return insert_node(list, after, new_node);
+}
+
+int append_node(struct linked_list* list, struct node* new_node) {
+    return insert_node(list, list->tail, new_node);
+}
+
 int append(struct linked_list* list, void* new_data) {
     return insert(list, list->tail, new_data);
 }
 
 void remove_node(struct linked_list* list, struct node* node) {
+    if (list == NULL || node == NULL) {
+        return;
+    }
+
+    if (node->prev != NULL) {
+        node->prev->next = node->next;
+    } else {
+        list->head = node->next;
+    }
+
+    if (node->next != NULL) {
+        node->next->prev = node->prev;
+    } else {
+        list->tail = node->prev;
+    }
+
+    (list->size)--;
+    free(node);
+}
+
+void remove_node_no_free(struct linked_list* list, struct node* node) {
     if (list == NULL || node == NULL) {
         return;
     }
@@ -163,18 +197,25 @@ int placement_wrapper_node(const void* data, const void* id) {
     return (int) (wrapper->id == *wrapper_id);
 }
 
-int pid_wrapper_node(const void* data, const void* id) {
-    struct pid_wrapper* wrapper = (struct pid_wrapper*) data;
-    pid_t* pid = (pid_t*) id;
+int id_wrapper_node(const void* data, const void* id) {
+    struct id_wrapper* wrapper = (struct id_wrapper*) data;
+    size_t* uid = (size_t*) id;
 
-    return (int) (wrapper->pid == *pid);
+    return (int) (wrapper->id == *uid);
 }
 
-int client_node(const void* data, const void* id) {
-    struct client* wrapper = (struct client*) data;
+int session_node(const void* data, const void* id) {
+    struct session* wrapper = (struct session*) data;
     pid_t* wrapper_id = (pid_t*) id;
 
     return (int) (wrapper->pid == *wrapper_id);
+}
+
+int user_node(const void* data, const void* id) {
+    struct user* wrapper = (struct user*) data;
+    size_t* wrapper_id = (size_t*) id;
+
+    return (int) (wrapper->id == *wrapper_id);
 }
 
 // Parsers

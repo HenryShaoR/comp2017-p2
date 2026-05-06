@@ -32,7 +32,7 @@
 
 // Client management
 
-void register_client(struct system* sys, int conn_fd) {
+void register_session(struct system* sys, int conn_fd) {
     pid_t pid;
     ssize_t n = read(conn_fd, &pid, sizeof(pid));
     if (n != sizeof(pid)) {
@@ -72,27 +72,28 @@ void register_client(struct system* sys, int conn_fd) {
         return;
     }
 
-    // Create the client struct
-    struct client* client = malloc(sizeof(struct client));
-    if (client == NULL) {
-        perror("malloc client");
+    // Create the session struct
+    struct user* not_logged_in = sys->users->head->data;
+    struct session* session = malloc(sizeof(struct session));
+    if (session == NULL) {
+        perror("malloc");
         close(c2s_fd);
         free(c2s_path);
         free(s2c_path);
         return;
     }
 
-    // Initialise the client struct
-    client->pid = pid;
-    client->c2s = c2s_fd;
-    client->s2c = -1;
-    client->username = NULL;
+    // Initialise the session struct
+    session->pid = pid;
+    session->c2s = c2s_fd;
+    session->s2c = -1;
+    session->user = NULL;
 
-    // Append the new client in the system list
-    if (append(sys->clients, client) != 0) {
-        perror("append client");
+    // Append the new session in the system list
+    if (append(not_logged_in->sessions, session) != 0) {
+        perror("append");
         close(c2s_fd);
-        free(client);
+        free(session);
         free(c2s_path);
         free(s2c_path);
         return;
@@ -119,35 +120,35 @@ void register_client(struct system* sys, int conn_fd) {
     // Fail to open the FIFO
     if (s2c_fd == -1) {
         perror("open s2c");
-        unregister_client(client, sys);
-        close_client_s2c(client);
+        unregister_session(session, sys);
+        close_session_s2c(session);
         return;
     }
 
     // Register the s2c FIFO fd
-    client->s2c = s2c_fd;
+    session->s2c = s2c_fd;
 
     // Update the epoll event
     struct epoll_event ev = {
         .events = EPOLLIN,
-        .data.ptr = client,
+        .data.ptr = session,
     };
     if (epoll_ctl(sys->epoll_fd, EPOLL_CTL_ADD, c2s_fd, &ev) == -1) {
         perror("epoll_ctl ADD c2s");
-        unregister_client(client, sys);
-        close_client_s2c(client);
+        unregister_session(session, sys);
+        close_session_s2c(session);
     }
 }
 
-void unregister_client(struct client* client, struct system* sys) {
-    // Remove client resources
-    pid_t pid = client->pid;
+void unregister_user(struct user* user, struct system* sys) {
+    // Remove user resources
+    size_t uid = user->id;
     // Remove created placements and from canvases editor lists
     struct node* curr_canvas = sys->canvases->head;
     while (curr_canvas != NULL) {
         struct node* next_canvas = curr_canvas->next;
         struct canvas_wrapper* canvas = curr_canvas->data;
-        struct node* pid_node = get(pid_wrapper_node, canvas->editor_id, &pid);
+        struct node* pid_node = get(id_wrapper_node, canvas->editor_id, &uid);
 
         // Remove from editor list
         if (pid_node != NULL) {
@@ -155,7 +156,7 @@ void unregister_client(struct client* client, struct system* sys) {
         }
 
         // Not the owner any more, but others can still use the canvas
-        if (canvas->owner_id == pid) {
+        if (canvas->owner_id == uid) {
             canvas->owner_id = -1;
         }
 
@@ -164,7 +165,7 @@ void unregister_client(struct client* client, struct system* sys) {
         while (curr_placement != NULL) {
             struct node* next_placement = curr_placement->next;
             struct placement_wrapper* placement = curr_placement->data;
-            if (placement->owner_id == pid) {
+            if (placement->owner_id == uid) {
                 // Remove the current user's placements
                 animate_destroy_placement(placement->obj);
                 remove_node(canvas->placements, curr_placement);
@@ -173,7 +174,7 @@ void unregister_client(struct client* client, struct system* sys) {
         }
 
         // Remove unused canvas
-        if (canvas->owner_id == -1 && canvas->editor_id->size == 0) {
+        if (canvas->owner_id == 0 && canvas->editor_id->size == 0) {
             animate_destroy_canvas(canvas->obj);
             remove_node(sys->canvases, curr_canvas);
             free_list(canvas->placements);
@@ -189,73 +190,85 @@ void unregister_client(struct client* client, struct system* sys) {
     while (curr_sprite != NULL) {
         struct node* next = curr_sprite->next;
         struct sprite_wrapper* sprite = curr_sprite->data;
-        if (sprite->owner_id == pid) {
+        if (sprite->owner_id == uid) {
             animate_destroy_sprite(sprite->obj);
             remove_node(sys->sprites, curr_sprite);
         }
         curr_sprite = next;
     }
+}
 
-    // Remove client from the system list
-    struct node* client_n = get(client_node, sys->clients, &pid);
-    if (client_n != NULL) {
-        remove_node(sys->clients, client_n);
+void unregister_session(struct session* session, struct system* sys) {
+    // Remove session from user's session list
+    struct user* user = session->user;
+    if (user == NULL) {
+        // The session is not logged in.
+        user = sys->users->head->data;
+    }
+    struct node* session_n = get(session_node, user->sessions, &session->pid);
+    remove_node(user->sessions, session_n);
+    
+    // Remove user resources if all sessions have been logged out
+    if (user->sessions->size == 0) {
+        unregister_user(user, sys);
     }
 
     // Close c2s
-    if (client->c2s != -1) {
+    if (session->c2s != -1) {
         // Delete the c2s FIFO from epoll
-        epoll_ctl(sys->epoll_fd, EPOLL_CTL_DEL, client->c2s, NULL);
+        epoll_ctl(sys->epoll_fd, EPOLL_CTL_DEL, session->c2s, NULL);
         // Close c2s FIFO
-        close(client->c2s);
-        client->c2s = -1;
+        close(session->c2s);
+        session->c2s = -1;
     }
 
-    // Free heap resources
-    free(client->username);
-
-    // client will be used to send the final ret_val
-    // through s2c and be freed in close_client_s2c
+    // session will be used to send the final ret_val
+    // through s2c and be freed in close_session_s2c
 }
 
-void close_client_s2c(struct client* client) {
-    if (client == NULL) {
+void close_session_s2c(struct session* session) {
+    if (session == NULL) {
         return;
     }
-    if (client->s2c != -1) {
-        close(client->s2c);
+    if (session->s2c != -1) {
+        close(session->s2c);
     }
-    free(client);
+    free(session);
 }
 
-void unregister_terminated_clients(struct system* sys) {
-    struct node* curr = sys->clients->head;
-    while (curr != NULL) {
-        // Iterate through all clients
-        struct node* next = curr->next;
-        struct client* client = curr->data;
+void unregister_terminated_sessions(struct system* sys) {
+    struct node* curr_user = sys->users->head;
+    while (curr_user != NULL) {
+        // Iterate through all users
+        struct user* user = curr_user->data;
+        struct node* curr_session = user->sessions->head;
+        while (curr_session != NULL) {
+            struct node* next_session = curr_session->next;
+            struct session* session = curr_session->data;
 
-        if (kill(client->pid, 0) == -1 && errno == ESRCH) {
-            // If sending signal fails (client disconnects abnormally)
-            unregister_client(client, sys);  // Unregister the client
-            close_client_s2c(client);
+            if (kill(session->pid, 0) == -1 && errno == ESRCH) {
+                // If sending signal fails (client disconnects abnormally)
+                unregister_session(session, sys);  // Unregister session
+                close_session_s2c(session);
+            }
+            curr_session = next_session;
         }
-        curr = next;
+        curr_user = curr_user->next;
     }
 }
 
 void process_messages(const struct handler* HANDLERS,
-    struct client* client, struct system* sys) {
-    if (client == NULL || client->c2s == -1) {
+    struct session* session, struct system* sys) {
+    if (session == NULL || session->c2s == -1) {
         return;
     }
     // Read from the user's c2s FIFO
     char buf[MAX_BUF_SIZE];
-    ssize_t n = read(client->c2s, buf, sizeof(buf) - 1);
+    ssize_t n = read(session->c2s, buf, sizeof(buf) - 1);
     if (n == 0) {
         // Client fails to send any data
-        unregister_client(client, sys);
-        close_client_s2c(client);
+        unregister_session(session, sys);
+        close_session_s2c(session);
         return;
     }
     if (n < 0) {
@@ -264,8 +277,8 @@ void process_messages(const struct handler* HANDLERS,
             return;
         }
         perror("read c2s");
-        unregister_client(client, sys);
-        close_client_s2c(client);
+        unregister_session(session, sys);
+        close_session_s2c(session);
         return;
     }
     buf[n] = '\0';
@@ -277,16 +290,18 @@ void process_messages(const struct handler* HANDLERS,
         // Process one command at each time
 
         char* ret_val = NULL;
-        handle_rpc(HANDLERS, cmd, client, sys, &ret_val);
+        printf("%s\n", cmd);
+        handle_rpc(HANDLERS, cmd, session, sys, &ret_val);
+        printf("out: %s\n", ret_val);
 
         if (ret_val != NULL) {
             // Include the trailing \0
-            write(client->s2c, ret_val, strlen(ret_val) + 1);
+            write(session->s2c, ret_val, strlen(ret_val) + 1);
             free(ret_val);
 
             // Handle disconnection: close pipes
             if (strcmp(cmd, "Disconnect") == 0) {
-                close_client_s2c(client);
+                close_session_s2c(session);
                 return;
             }
         }
@@ -328,7 +343,7 @@ void start(struct system* sys, int conn_fd) {
 
     struct epoll_event ev = {
         .events = EPOLLIN,
-        .data.ptr = NULL,  // NULL: connection pipe; otherwise: struct client*
+        .data.ptr = NULL,  // NULL: connection pipe; otherwise: struct session*
     };
 
     if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, conn_fd, &ev) == -1) {
@@ -358,11 +373,11 @@ void start(struct system* sys, int conn_fd) {
         for (int i = 0; i < n; i++) {
             if (events[i].data.ptr == NULL) {
                 // Handle new connection
-                register_client(sys, conn_fd);
+                register_session(sys, conn_fd);
             } else {
                 // Handle new command
-                struct client* client = events[i].data.ptr;
-                process_messages(HANDLERS, client, sys);
+                struct session* session = events[i].data.ptr;
+                process_messages(HANDLERS, session, sys);
             }
         }
 
@@ -370,7 +385,7 @@ void start(struct system* sys, int conn_fd) {
         time_t now = time(NULL);
         // Handshake only once per interval to ensure no overhead to the client
         if (now - last_handshake >= HANDSHAKE_INTERVAL) {
-            unregister_terminated_clients(sys);
+            unregister_terminated_sessions(sys);
             last_handshake = now;
         }
     }
@@ -379,7 +394,7 @@ void start(struct system* sys, int conn_fd) {
 }
 
 void handle_rpc(const struct handler* HANDLERS, const char* cmd,
-    struct client* client, struct system* sys, char** ret_val) {
+    struct session* session, struct system* sys, char** ret_val) {
 
     for (int i = 0; i < HANDLERS_COUNT; i++) {
         char** args = malloc(sizeof(char*) * MAX_SPLIT);
@@ -407,14 +422,16 @@ void handle_rpc(const struct handler* HANDLERS, const char* cmd,
             }
             if ((strcmp(args[0], "Login") != 0) &&
                 (strcmp(args[0], "Disconnect") != 0) &&
-                (client->username == NULL)) {
+                (session->user == NULL)) {
                 // user performs operation before log in
                 free_str_arr(args, split_count);
                 free(args);
                 asprintf(ret_val, "Not logged in");
                 return;
             }
-            HANDLERS[i].handle(args, client, sys, ret_val);
+            printf("handle\n");
+            HANDLERS[i].handle(args, session, sys, ret_val);
+            printf("%s\n", *ret_val);
             free_str_arr(args, split_count);
             free(args);
             return;
@@ -425,7 +442,7 @@ void handle_rpc(const struct handler* HANDLERS, const char* cmd,
 
 // Handlers
 
-void create_canvas(char** args, struct client* client,
+void create_canvas(char** args, struct session* session,
     struct system* sys, char** ret_val) {
 
     size_t height = 0;
@@ -466,7 +483,7 @@ void create_canvas(char** args, struct client* client,
     canvas_wrapper->width = width;
     canvas_wrapper->height = height;
     canvas_wrapper->obj = canvas;
-    canvas_wrapper->owner_id = client->pid;
+    canvas_wrapper->owner_id = session->user->id;
     canvas_wrapper->editor_id = editors;
     canvas_wrapper->placements = placements;
 
@@ -486,7 +503,7 @@ void create_canvas(char** args, struct client* client,
     asprintf(ret_val, "0 %llu", (unsigned long long) canvas_wrapper->id);
 }
 
-void destroy_canvas(char** args, struct client* client,
+void destroy_canvas(char** args, struct session* session,
     struct system* sys, char** ret_val) {
 
     size_t canvas_id = 0;
@@ -508,7 +525,7 @@ void destroy_canvas(char** args, struct client* client,
 
     struct canvas_wrapper* canvas = canvas_node->data;
 
-    if (!canvas_permission(canvas, client)) {
+    if (!canvas_permission(canvas, session->user)) {
         // Assume everyone has access can delete the canvas.
         // No permission
         asprintf(ret_val, "-2");
@@ -516,7 +533,7 @@ void destroy_canvas(char** args, struct client* client,
     }
 
     int active_usage = canvas->editor_id->size;
-    if (canvas->owner_id != -1) active_usage++;
+    if (canvas->owner_id != 0) active_usage++;
 
     if (active_usage > 1) {
         // Other users are still using
@@ -545,7 +562,7 @@ void destroy_canvas(char** args, struct client* client,
     asprintf(ret_val, "0");
 }
 
-void create_sprite(char** args, struct client* client,
+void create_sprite(char** args, struct session* session,
     struct system* sys, char** ret_val) {
 
     char* filepath = args[1];
@@ -567,7 +584,7 @@ void create_sprite(char** args, struct client* client,
     }
 
     sprite_wrapper->id = sys->sprite_id;
-    sprite_wrapper->owner_id = client->pid;
+    sprite_wrapper->owner_id = session->user->id;
     sprite_wrapper->obj = sprite;
 
     (sys->sprite_id)++;
@@ -583,7 +600,7 @@ void create_sprite(char** args, struct client* client,
     asprintf(ret_val, "0 %llu", (unsigned long long) sprite_wrapper->id);
 }
 
-void create_rectangle(char** args, struct client* client,
+void create_rectangle(char** args, struct session* session,
     struct system* sys, char** ret_val) {
 
     size_t width = 0;
@@ -618,7 +635,7 @@ void create_rectangle(char** args, struct client* client,
     }
 
     sprite_wrapper->id = sys->sprite_id;
-    sprite_wrapper->owner_id = client->pid;
+    sprite_wrapper->owner_id = session->user->id;
     sprite_wrapper->obj = sprite;
 
     (sys->sprite_id)++;
@@ -633,7 +650,7 @@ void create_rectangle(char** args, struct client* client,
     asprintf(ret_val, "0 %llu", (unsigned long long) sprite_wrapper->id);
 }
 
-void create_circle(char** args, struct client* client,
+void create_circle(char** args, struct session* session,
     struct system* sys, char** ret_val) {
 
     size_t radius = 0;
@@ -666,7 +683,7 @@ void create_circle(char** args, struct client* client,
     }
 
     sprite_wrapper->id = sys->sprite_id;
-    sprite_wrapper->owner_id = client->pid;
+    sprite_wrapper->owner_id = session->user->id;
     sprite_wrapper->obj = sprite;
 
     (sys->sprite_id)++;
@@ -682,10 +699,10 @@ void create_circle(char** args, struct client* client,
     asprintf(ret_val, "0 %llu", (unsigned long long) sprite_wrapper->id);
 }
 
-void destroy_sprite(char** args, struct client* client,
+void destroy_sprite(char** args, struct session* session,
     struct system* sys, char** ret_val) {
 
-    (void) client;
+    (void) session;
 
     size_t sprite_id = 0;
 
@@ -706,7 +723,7 @@ void destroy_sprite(char** args, struct client* client,
 
     struct sprite_wrapper* sprite_wrapper = sprite_node->data;
 
-    if (!sprite_permission(sprite_wrapper, client)) {
+    if (!sprite_permission(sprite_wrapper, session->user)) {
         // No permission
         asprintf(ret_val, "-2");
         return;
@@ -722,7 +739,7 @@ void destroy_sprite(char** args, struct client* client,
     asprintf(ret_val, "0 0");
 }
 
-void place_sprite(char** args, struct client* client,
+void place_sprite(char** args, struct session* session,
     struct system* sys, char** ret_val) {
 
     size_t canvas_id = 0;
@@ -753,13 +770,8 @@ void place_sprite(char** args, struct client* client,
     struct canvas_wrapper* canvas = canvas_node->data;
     struct sprite_wrapper* sprite = sprite_node->data;
 
-    if (!canvas_permission(canvas, client)) {
-        // No permission
-        asprintf(ret_val, "-2");
-        return;
-    }
-
-    if (!sprite_permission(sprite, client)) {
+    if (!canvas_permission(canvas, session->user) ||
+        !sprite_permission(sprite, session->user)) {
         // No permission
         asprintf(ret_val, "-2");
         return;
@@ -782,7 +794,7 @@ void place_sprite(char** args, struct client* client,
     }
 
     placement_wrapper->id = sys->placement_id;
-    placement_wrapper->owner_id = client->pid;
+    placement_wrapper->owner_id = session->user->id;
     placement_wrapper->obj = placement;
     placement_wrapper->canvas = canvas;
     placement_wrapper->sprite = sprite;
@@ -799,10 +811,8 @@ void place_sprite(char** args, struct client* client,
     asprintf(ret_val, "0 %llu", (unsigned long long) placement_wrapper->id);
 }
 
-void placement_up(char** args, struct client* client,
+void placement_up(char** args, struct session* session,
     struct system* sys, char** ret_val) {
-
-    (void) client;
 
     size_t placement_id = 0;
 
@@ -822,7 +832,7 @@ void placement_up(char** args, struct client* client,
 
     struct placement_wrapper* placement = placement_node->data;
 
-    if (!placement_permission(placement, client)) {
+    if (!placement_permission(placement, session->user)) {
         // No permission
         asprintf(ret_val, "-2");
         return;
@@ -832,10 +842,8 @@ void placement_up(char** args, struct client* client,
     asprintf(ret_val, "0");
 }
 
-void placement_down(char** args, struct client* client,
+void placement_down(char** args, struct session* session,
     struct system* sys, char** ret_val) {
-
-    (void) client;
 
     size_t placement_id = 0;
 
@@ -855,7 +863,7 @@ void placement_down(char** args, struct client* client,
 
     struct placement_wrapper* placement = placement_node->data;
 
-    if (!placement_permission(placement, client)) {
+    if (!placement_permission(placement, session->user)) {
         // No permission
         asprintf(ret_val, "-2");
         return;
@@ -865,10 +873,8 @@ void placement_down(char** args, struct client* client,
     asprintf(ret_val, "0");
 }
 
-void placement_top(char** args, struct client* client,
+void placement_top(char** args, struct session* session,
     struct system* sys, char** ret_val) {
-
-    (void) client;
 
     size_t placement_id = 0;
 
@@ -888,7 +894,7 @@ void placement_top(char** args, struct client* client,
 
     struct placement_wrapper* placement = placement_node->data;
 
-    if (!placement_permission(placement, client)) {
+    if (!placement_permission(placement, session->user)) {
         // No permission
         asprintf(ret_val, "-2");
         return;
@@ -898,10 +904,8 @@ void placement_top(char** args, struct client* client,
     asprintf(ret_val, "0");
 }
 
-void placement_bottom(char** args, struct client* client,
+void placement_bottom(char** args, struct session* session,
     struct system* sys, char** ret_val) {
-
-    (void) client;
 
     size_t placement_id = 0;
 
@@ -921,7 +925,7 @@ void placement_bottom(char** args, struct client* client,
 
     struct placement_wrapper* placement = placement_node->data;
 
-    if (!placement_permission(placement, client)) {
+    if (!placement_permission(placement, session->user)) {
         // No permission
         asprintf(ret_val, "-2");
         return;
@@ -931,10 +935,8 @@ void placement_bottom(char** args, struct client* client,
     asprintf(ret_val, "0");
 }
 
-void destroy_placement(char** args, struct client* client,
+void destroy_placement(char** args, struct session* session,
     struct system* sys, char** ret_val) {
-
-    (void) client;
 
     size_t placement_id = 0;
 
@@ -954,7 +956,7 @@ void destroy_placement(char** args, struct client* client,
 
     struct placement_wrapper* placement = placement_node->data;
 
-    if (!placement_permission(placement, client)) {
+    if (!placement_permission(placement, session->user)) {
         // No permission
         asprintf(ret_val, "-2");
         return;
@@ -967,10 +969,8 @@ void destroy_placement(char** args, struct client* client,
     asprintf(ret_val, "0");
 }
 
-void set_animation_params(char** args, struct client* client,
+void set_animation_params(char** args, struct session* session,
     struct system* sys, char** ret_val) {
-
-    (void) client;
 
     size_t placement_id = 0;
     ssize_t vx = 0;
@@ -998,7 +998,7 @@ void set_animation_params(char** args, struct client* client,
 
     struct placement_wrapper* placement = placement_node->data;
 
-    if (!placement_permission(placement, client)) {
+    if (!placement_permission(placement, session->user)) {
         // No permission
         asprintf(ret_val, "-2");
         return;
@@ -1010,71 +1010,64 @@ void set_animation_params(char** args, struct client* client,
     asprintf(ret_val, "0");
 }
 
-void login(char** args, struct client* client,
+void login(char** args, struct session* session,
     struct system* sys, char** ret_val) {
 
-    (void) sys;
-
-    if (client == NULL) {
+    if (session == NULL) {
         asprintf(ret_val, "-3");
         return;
     }
+    // Get the current session from the not logged-in session list
+    struct user* not_logged_in = sys->users->head->data;
+    struct node* session_n =
+        get(session_node, not_logged_in->sessions, &session->pid);
 
-    if (client->username != NULL) {
+    if (session_n == NULL) {
+        // Already logged in
         asprintf(ret_val, "-1");
         return;
     }
 
-    FILE *fp = fopen("users.txt", "r");
-    if (fp == NULL) {
-        asprintf(ret_val, "-3");
-        return;
-    }
-
-    char username[33];
-    char balance_str[100];
-
-    while (fscanf(fp, "%s %s", username, balance_str) == 2) {
-        ssize_t balance;
-        int err = parse_ssize_t(balance_str, &balance);
-
-        if (err != 0) {
-            fclose(fp);
-            asprintf(ret_val, "-3");
-            return;
+    // Add the session in the corresponding user's session list
+    struct node* curr_user = sys->users->head;
+    while (curr_user != NULL) {
+        struct user* user = curr_user->data;
+        if (user->username == NULL) {
+            curr_user = curr_user->next;
+            continue;
         }
-
-        if (strcmp(username, args[1]) == 0) {
+        if (strcmp(user->username, args[1]) == 0) {
             // User found
-            if (balance <= 0) {
+            // Check balance
+            if (user->balance <= 0) {
                 // Insufficient balance
-                fclose(fp);
                 asprintf(ret_val, "Reject BALANCE");
                 return;
             }
-            // Logged in
-            char* username_copy = strdup(args[1]);
-            client->username = username_copy;
-            fclose(fp);
+            // Sufficient balance
+            // Move the session node to the current user
+            remove_node_no_free(not_logged_in->sessions, session_n);
+            session->user = user;
+            append_node(user->sessions, session_n);
             asprintf(ret_val, "Welcome %s. Your balance is %lld",
-                username, (long long) balance);
+                user->username, (long long) user->balance);
             return;
         }
+        curr_user = curr_user->next;
     }
-    // Not found
-    fclose(fp);
+    // User not found
     asprintf(ret_val, "Reject UNAUTHORISED");
 }
 
-void disconnect(char** args, struct client* client,
+void disconnect(char** args, struct session* session,
     struct system* sys, char** ret_val) {
 
     (void) args;
-    unregister_client(client, sys);
+    unregister_session(session, sys);
     asprintf(ret_val, "0");
 }
 
-void generate(char** args, struct client* client,
+void generate(char** args, struct session* session,
     struct system* sys, char** ret_val) {
 
     size_t canvas_id = 0;
@@ -1104,7 +1097,7 @@ void generate(char** args, struct client* client,
 
     struct canvas_wrapper* canvas = canvas_node->data;
 
-    if (!canvas_permission(canvas, client)) {
+    if (!canvas_permission(canvas, session->user)) {
         // No permission
         asprintf(ret_val, "-2");
         return;
@@ -1253,7 +1246,7 @@ void generate(char** args, struct client* client,
     asprintf(ret_val, "0 0 0");
 }
 
-void share_canvas(char** args, struct client* client,
+void share_canvas(char** args, struct session* session,
     struct system* sys, char** ret_val) {
 
     size_t canvas_id = 0;
@@ -1275,31 +1268,36 @@ void share_canvas(char** args, struct client* client,
 
     struct canvas_wrapper* canvas = canvas_node->data;
 
-    if (canvas->owner_id == client->pid) {
+    if (canvas->owner_id == session->user->id) {
         // Owner
 
-        if (strcmp(client->username, args[2]) == 0) {
+        if (strcmp(session->user->username, args[2]) == 0) {
             // Adding him/herself as a collaborator
             asprintf(ret_val, "-2");
             return;
         }
 
-        // Adding another client as a collaborator
-        struct node* curr = sys->clients->head;
+        // Adding the other user as a collaborator
+        struct node* curr = sys->users->head;
         while (curr != NULL) {
-            struct client* curr_client = curr->data;
-            if (strcmp(curr_client->username, args[2]) == 0) {
-                struct pid_wrapper* pid_wrapper =
-                    malloc(sizeof(struct pid_wrapper));
-                if (pid_wrapper == NULL) {
+            // Find the other user
+            struct user* curr_user = curr->data;
+            if (curr_user->username == NULL) {
+                curr = curr->next;
+                continue;
+            }
+            if (strcmp(curr_user->username, args[2]) == 0) {
+                // Add as an editor
+                struct id_wrapper* id_wrapper =
+                    malloc(sizeof(struct id_wrapper));
+                if (id_wrapper == NULL) {
                     asprintf(ret_val, "-3");
                     return;
                 }
 
-                pid_wrapper->pid = curr_client->pid;
-                int err1 = append(canvas->editor_id, pid_wrapper);
-                if (err1 != 0) {
-                    free(pid_wrapper);
+                id_wrapper->id = curr_user->id;
+                if (append(canvas->editor_id, id_wrapper) != 0) {
+                    free(id_wrapper);
                     asprintf(ret_val, "-3");
                     return;
                 }
@@ -1308,16 +1306,17 @@ void share_canvas(char** args, struct client* client,
             }
             curr = curr->next;
         }
+        // The username is not found
         asprintf(ret_val, "-2");
         return;
     }
     // Not owner
-    if (get(pid_wrapper_node, canvas->editor_id, &(client->pid)) == NULL) {
+    if (get(id_wrapper_node, canvas->editor_id, &(session->user->id)) == NULL) {
         // New collaborator
 
         // Check if the provided creator username is correct
         struct node* creator_node =
-            get(client_node, sys->clients, &(canvas->owner_id));
+            get(user_node, sys->users, &(canvas->owner_id));
         if (creator_node == NULL) {
             // Creator has disconnected/cannot be found
             asprintf(ret_val, "-2");
@@ -1331,16 +1330,15 @@ void share_canvas(char** args, struct client* client,
         }
 
         // Add new collaborator
-        struct pid_wrapper* pid_wrapper = malloc(sizeof(struct pid_wrapper));
-        if (pid_wrapper == NULL) {
+        struct id_wrapper* id_wrapper = malloc(sizeof(struct id_wrapper));
+        if (id_wrapper == NULL) {
             asprintf(ret_val, "-3");
             return;
         }
 
-        pid_wrapper->pid = client->pid;
-        int err2 = append(canvas->editor_id, pid_wrapper);
-        if (err2 != 0) {
-            free(pid_wrapper);
+        id_wrapper->id = session->user->id;
+        if (append(canvas->editor_id, id_wrapper) != 0) {
+            free(id_wrapper);
             asprintf(ret_val, "-3");
             return;
         }
@@ -1351,7 +1349,7 @@ void share_canvas(char** args, struct client* client,
     asprintf(ret_val, "-2");
 }
 
-void barrier(char** args, struct client* client,
+void barrier(char** args, struct session* client,
     struct system* sys, char** ret_val) {
 
     (void) args;
