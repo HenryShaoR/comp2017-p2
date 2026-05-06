@@ -17,8 +17,11 @@
 #include <animate/animate.h>
 
 #include "server_access_check.h"
+#include "server_shutdown.h"
 #include "server_type.h"
 #include "server_utils.h"
+
+extern volatile sig_atomic_t server_should_terminate;
 
 // Macros for epoll events
 #define EPOLL_MAX_EVENTS    (64)
@@ -152,6 +155,7 @@ void unregister_user(struct user* user, struct system* sys) {
 
         // Remove from editor list
         if (pid_node != NULL) {
+            free(pid_node->data);
             remove_node(canvas->editor_id, pid_node);
         }
 
@@ -169,15 +173,26 @@ void unregister_user(struct user* user, struct system* sys) {
                 // Remove the current user's placements
                 animate_destroy_placement(placement->obj);
                 remove_node(canvas->placements, curr_placement);
+                free(placement);
             }
             curr_placement = next_placement;
         }
 
         // Remove unused canvas
         if (canvas->owner_id == 0 && canvas->editor_id->size == 0) {
+            // Free remaining placements on this canvas
+            struct node* p = canvas->placements->head;
+            while (p != NULL) {
+                struct node* pnext = p->next;
+                struct placement_wrapper* pw = p->data;
+                animate_destroy_placement(pw->obj);
+                free(pw);
+                p = pnext;
+            }
             animate_destroy_canvas(canvas->obj);
             remove_node(sys->canvases, curr_canvas);
             free_list(canvas->placements);
+            foreach(canvas->editor_id, free_data_only);
             free_list(canvas->editor_id);
             free(canvas);
         }
@@ -193,6 +208,7 @@ void unregister_user(struct user* user, struct system* sys) {
         if (sprite->owner_id == uid) {
             animate_destroy_sprite(sprite->obj);
             remove_node(sys->sprites, curr_sprite);
+            free(sprite);
         }
         curr_sprite = next;
     }
@@ -209,7 +225,7 @@ void unregister_session(struct session* session, struct system* sys) {
     remove_node(user->sessions, session_n);
     
     // Remove user resources if all sessions have been logged out
-    if (user->sessions->size == 0) {
+    if (user->sessions->size == 0 && user->username != NULL) {
         unregister_user(user, sys);
     }
 
@@ -354,6 +370,9 @@ void start(struct system* sys, int conn_fd) {
     struct epoll_event events[EPOLL_MAX_EVENTS];
     time_t last_handshake = time(NULL);
     while (1) {
+        if (server_should_terminate) {
+            break;
+        }
         // Wait for any new connections/commands
         // Timeout to check if a client terminates ungracefully.
         int n = epoll_wait(epoll_fd, events, EPOLL_MAX_EVENTS,
@@ -394,23 +413,20 @@ void start(struct system* sys, int conn_fd) {
 void handle_rpc(const struct handler* HANDLERS, const char* cmd,
     struct session* session, struct system* sys, char** ret_val) {
 
+    char** args = malloc(sizeof(char*) * MAX_SPLIT);
+    if (args == NULL) {
+        asprintf(ret_val, "-3");
+        return;
+    }
+
+    int split_count = split(cmd, args);
+    if (split_count == -3) {
+        free(args);
+        asprintf(ret_val, "-3");
+        return;
+    }
+
     for (int i = 0; i < HANDLERS_COUNT; i++) {
-        char** args = malloc(sizeof(char*) * MAX_SPLIT);
-
-        if (args == NULL) {
-            asprintf(ret_val, "-3");
-            return;
-        }
-
-        int split_count = split(cmd, args);
-
-        if (split_count == -3) {
-            // Strings in args are freed in split()
-            free(args);
-            asprintf(ret_val, "-3");
-            return;
-        }
-
         if (strcmp(args[0], HANDLERS[i].name) == 0) {
             if (split_count != HANDLERS[i].argc) {
                 free_str_arr(args, split_count);
@@ -433,6 +449,8 @@ void handle_rpc(const struct handler* HANDLERS, const char* cmd,
             return;
         }
     }
+    free_str_arr(args, split_count);
+    free(args);
     asprintf(ret_val, "-1");
 }
 
@@ -546,6 +564,7 @@ void destroy_canvas(char** args, struct session* session,
         // delegate to libanimate
         animate_destroy_placement(curr_placement->obj);
         curr_placement_node = curr_placement_node->next;
+        free(curr_placement);
     }
     // delegate to libanimate
     animate_destroy_canvas(canvas->obj);
@@ -553,6 +572,7 @@ void destroy_canvas(char** args, struct session* session,
     remove_node(sys->canvases, canvas_node);
 
     free_list(placements);
+    foreach(canvas->editor_id, free_data_only);
     free_list(canvas->editor_id);
     free(canvas);
     asprintf(ret_val, "0");
@@ -732,6 +752,7 @@ void destroy_sprite(char** args, struct session* session,
     }
     // success
     remove_node(sys->sprites, sprite_node);
+    free(sprite_wrapper);
     asprintf(ret_val, "0 0");
 }
 
@@ -961,6 +982,7 @@ void destroy_placement(char** args, struct session* session,
     // delegate to libanimate
     animate_destroy_placement(placement->obj);
     remove_node(placement->canvas->placements, placement_node);
+    free(placement);
 
     asprintf(ret_val, "0");
 }

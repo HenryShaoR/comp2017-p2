@@ -104,8 +104,10 @@ void remove_node_no_free(struct linked_list* list, struct node* node) {
         list->tail = node->prev;
     }
 
+    // Detach the node so a subsequent re-insert starts from a clean state.
+    node->prev = NULL;
+    node->next = NULL;
     (list->size)--;
-    free(node);
 }
 
 struct node* get(const cmp fn, const struct linked_list* list, const void* id) {

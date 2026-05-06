@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
@@ -7,7 +8,6 @@
 #include <pthread.h>
 #include <string.h>
 #include <unistd.h>
-#include <bits/fcntl-linux.h>
 
 #include "server_shutdown.h"
 #include "server_type.h"
@@ -16,12 +16,20 @@
 
 int fds[2];
 
-void connect(int sig, siginfo_t* info, void* ptr) {
+volatile sig_atomic_t server_should_terminate = 0;
+
+static void on_sigusr1(int sig, siginfo_t* info, void* ptr) {
     (void) sig;
     (void) ptr;
-    // Push the new connection into the pipe
+    int saved_errno = errno;
     pid_t client_pid = info->si_pid;
     write(fds[1], &client_pid, sizeof(client_pid));
+    errno = saved_errno;
+}
+
+static void on_terminate(int sig) {
+    (void) sig;
+    server_should_terminate = 1;
 }
 
 void setup_handler(struct system* sys) {
@@ -44,8 +52,8 @@ void setup_handler(struct system* sys) {
 
     // Setup sig action for SIGUSR1
     struct sigaction sa = {0};
-    sa.sa_sigaction = connect;
-    sa.sa_flags = SA_SIGINFO;
+    sa.sa_sigaction = on_sigusr1;
+    sa.sa_flags = SA_SIGINFO | SA_RESTART;
     sigemptyset(&sa.sa_mask);
 
     if (sigaction(SIGUSR1, &sa, NULL) == -1) {
@@ -56,6 +64,24 @@ void setup_handler(struct system* sys) {
         perror("sigaction");
         exit(1);
     }
+
+    // Setup graceful shutdown handlers (no SA_RESTART so epoll_wait returns)
+    struct sigaction sa_term = {0};
+    sa_term.sa_handler = on_terminate;
+    sigemptyset(&sa_term.sa_mask);
+    if (sigaction(SIGTERM, &sa_term, NULL) == -1
+        || sigaction(SIGINT, &sa_term, NULL) == -1) {
+        close(fds[0]);
+        close(fds[1]);
+        shutdown(sys);
+        perror("sigaction term");
+        exit(1);
+    }
+    // Ignore SIGPIPE so writes to closed FIFOs don't kill us.
+    struct sigaction sa_pipe = {0};
+    sa_pipe.sa_handler = SIG_IGN;
+    sigemptyset(&sa_pipe.sa_mask);
+    sigaction(SIGPIPE, &sa_pipe, NULL);
 }
 
 void load_users(struct system* sys) {
@@ -66,7 +92,7 @@ void load_users(struct system* sys) {
     if (not_logged_in == NULL || not_logged_in_sessions == NULL) {
         // Fail to malloc
         free(not_logged_in);
-        free(not_logged_in_sessions);
+        free_list(not_logged_in_sessions);
         close(fds[0]);
         close(fds[1]);
         shutdown(sys);
@@ -82,9 +108,9 @@ void load_users(struct system* sys) {
     (sys->user_id)++;
 
     if (append(sys->users, not_logged_in) != 0) {
-        // Fail to malloc
+        // Fail to malloc; not_logged_in was not added to sys->users.
         free(not_logged_in);
-        free(not_logged_in_sessions);
+        free_list(not_logged_in_sessions);
         close(fds[0]);
         close(fds[1]);
         shutdown(sys);
@@ -107,7 +133,7 @@ void load_users(struct system* sys) {
     char username[33];
     char balance_str[100];
 
-    while (fscanf(fp, "%s %99s", username, balance_str) == 2) {
+    while (fscanf(fp, "%32s %99s", username, balance_str) == 2) {
         // Load the user info in the current line
         ssize_t balance;
         int err = parse_ssize_t(balance_str, &balance);
@@ -119,7 +145,7 @@ void load_users(struct system* sys) {
             || username_copy == NULL) {
             fclose(fp);
             free(user);
-            free(sessions);
+            free_list(sessions);
             free(username_copy);
             close(fds[0]);
             close(fds[1]);
@@ -138,7 +164,7 @@ void load_users(struct system* sys) {
         if (append(sys->users, user) != 0) {
             fclose(fp);
             free(user);
-            free(sessions);
+            free_list(sessions);
             free(username_copy);
             close(fds[0]);
             close(fds[1]);
@@ -151,22 +177,20 @@ void load_users(struct system* sys) {
 }
 
 struct system* init(size_t pool_size) {
+    (void) pool_size;
 
     // Initialise system and data storage
     struct system* sys = malloc(sizeof(struct system));
     struct linked_list* users = new_list();
     struct linked_list* canvases = new_list();
     struct linked_list* sprites = new_list();
-    pthread_t* threads = calloc(pool_size, sizeof(pthread_t));
 
-    if (sys == NULL || users == NULL || canvases == NULL || sprites == NULL
-        || threads == NULL) {
+    if (sys == NULL || users == NULL || canvases == NULL || sprites == NULL) {
         // Fail to malloc
         free(sys);
-        free(users);
-        free(canvases);
-        free(sprites);
-        free(threads);
+        free_list(users);
+        free_list(canvases);
+        free_list(sprites);
 
         perror("malloc");
         exit(1);
@@ -179,10 +203,7 @@ struct system* init(size_t pool_size) {
     sys->canvas_id = 1;
     sys->sprite_id = 1;
     sys->placement_id = 1;
-    // sys->pool_size = pool_size;
-    // sys->threads = threads;
     // TODO: implement pool threads
-    free(threads);
     sys->epoll_fd = -1;
 
     setup_handler(sys);
@@ -207,6 +228,7 @@ int main(int argc, char** argv, char** envp) {
     struct system* sys = init(pool_size);
 
     printf("%lld\n", (long long) getpid());
+    fflush(stdout);
 
     start(sys, fds[0]);
     // Error in start
