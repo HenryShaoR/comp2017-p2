@@ -816,6 +816,8 @@ void place_sprite(char** args, struct session* session,
     placement_wrapper->canvas = canvas;
     placement_wrapper->sprite = sprite;
 
+    (sys->placement_id)++;
+
     int err = append(canvas->placements, placement_wrapper);
 
     if (err != 0) {

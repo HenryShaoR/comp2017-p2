@@ -1,6 +1,8 @@
 /.idea
 /libanimate
 /references
+/test
+
 animate_client
 animate_server
 .DS_Store
