@@ -76,8 +76,6 @@ struct system {
     size_t canvas_id;
     size_t sprite_id;
     size_t placement_id;
-    // size_t pool_size;
-    // pthread_t* threads;
     int epoll_fd;                   // FD
 };
 

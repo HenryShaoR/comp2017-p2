@@ -5,6 +5,7 @@
 
 void free_session(struct node* client_node);
 void free_user(struct node* client_node);
+void free_data_only(struct node* node);
 void free_canvases(struct node* canvas_node);
 void free_placement(struct node* placement_node);
 void free_sprites(struct node* sprite_node);
