@@ -18,9 +18,13 @@ typedef void (*op) (struct node* node);
 // Linked List Utils
 
 struct linked_list* new_list();
+int insert_node(struct linked_list* list, struct node* after,
+    struct node* new_node);
 int insert(struct linked_list* list, struct node* after, void* new_data);
+int append_node(struct linked_list* list, struct node* new_node);
 int append(struct linked_list* list, void* new_data);
 void remove_node(struct linked_list* list, struct node* node);
+void remove_node_no_free(struct linked_list* list, struct node* node);
 struct node* get(cmp fn, const struct linked_list* list, const void* id);
 struct node* get_placement(const struct linked_list* canvases,
     const size_t* id);
@@ -32,8 +36,9 @@ void free_list(struct linked_list* list);
 int canvas_wrapper_node(const void* data, const void* id);
 int sprite_wrapper_node(const void* data, const void* id);
 int placement_wrapper_node(const void* data, const void* id);
-int pid_wrapper_node(const void* data, const void* id);
-int client_node(const void* data, const void* id);
+int id_wrapper_node(const void* data, const void* id);
+int session_node(const void* data, const void* id);
+int user_node(const void* data, const void* id);
 
 // Parsers
 
