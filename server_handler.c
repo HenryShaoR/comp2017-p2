@@ -1322,7 +1322,7 @@ void share_canvas(char** args, struct session* session,
             asprintf(ret_val, "-2");
             return;
         }
-        struct client* creator = creator_node->data;
+        struct user* creator = creator_node->data;
         if (strcmp(creator->username, args[2]) != 0) {
             // Username is not the creator
             asprintf(ret_val, "-2");
