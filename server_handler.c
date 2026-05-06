@@ -1134,7 +1134,7 @@ void generate(char** args, struct session* session,
     strcat(dat, ".dat");
 
     // Open dat file
-    FILE* dat_file = fopen(dat, "ab");
+    FILE* dat_file = fopen(dat, "rb");
     if (dat_file == NULL) {
         // Fail to open dat file
         free(dat);
