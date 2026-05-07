@@ -161,7 +161,7 @@ void unregister_user(struct user* user, struct system* sys) {
 
         // Not the owner any more, but others can still use the canvas
         if (canvas->owner_id == uid) {
-            canvas->owner_id = -1;
+            canvas->owner_id = 0;
         }
 
         // Remove the placements created
@@ -192,7 +192,7 @@ void unregister_user(struct user* user, struct system* sys) {
             animate_destroy_canvas(canvas->obj);
             remove_node(sys->canvases, curr_canvas);
             free_list(canvas->placements);
-            foreach(canvas->editor_id, free_data_only);
+            foreach(canvas->editor_id, free_id_wrapper);
             free_list(canvas->editor_id);
             free(canvas);
         }
@@ -408,6 +408,7 @@ void start(struct system* sys, int conn_fd) {
     }
     // Failure occurred
     close(epoll_fd);
+    sys->epoll_fd = -1;
 }
 
 void handle_rpc(const struct handler* HANDLERS, const char* cmd,
@@ -420,7 +421,7 @@ void handle_rpc(const struct handler* HANDLERS, const char* cmd,
     }
 
     int split_count = split(cmd, args);
-    if (split_count == -3) {
+    if (split_count == -3 || split_count == 0) {
         free(args);
         asprintf(ret_val, "-3");
         return;
@@ -572,7 +573,7 @@ void destroy_canvas(char** args, struct session* session,
     remove_node(sys->canvases, canvas_node);
 
     free_list(placements);
-    foreach(canvas->editor_id, free_data_only);
+    foreach(canvas->editor_id, free_id_wrapper);
     free_list(canvas->editor_id);
     free(canvas);
     asprintf(ret_val, "0");

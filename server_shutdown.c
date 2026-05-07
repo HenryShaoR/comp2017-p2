@@ -29,8 +29,8 @@ void free_user(struct node* user_node) {
     free(user);
 }
 
-void free_data_only(struct node* node) {
-    free(node->data);
+void free_id_wrapper(struct node* id_wrapper) {
+    free(id_wrapper->data);
 }
 
 void free_placement(struct node* placement_node) {
@@ -46,7 +46,7 @@ void free_canvases(struct node* canvas_node) {
     foreach(placements, free_placement);
     free_list(placements);
 
-    foreach(canvas->editor_id, free_data_only);
+    foreach(canvas->editor_id, free_id_wrapper);
     free_list(canvas->editor_id);
 
     animate_destroy_canvas(canvas->obj);
@@ -72,14 +72,9 @@ void shutdown(struct system* sys) {
     free_list(sys->canvases);
     free_list(sys->sprites);
 
-    // for (size_t i = 0; i < sys->pool_size; i++) {
-    //     pthread_cancel(sys->threads[i]);
-    // }
-    //
-    // for (size_t i = 0; i < sys->pool_size; i++) {
-    //     pthread_join(sys->threads[i], NULL);
-    // }
-    //
-    // free(sys->threads);
+    if (sys->epoll_fd != -1) {
+        close(sys->epoll_fd);
+    }
+
     free(sys);
 }
