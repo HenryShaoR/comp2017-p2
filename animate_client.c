@@ -185,6 +185,9 @@ int main(int argc, char** argv, char** envp) {
                     } else {
                         printf("%s\n", buf);
                         fflush(stdout);
+                        if (strncmp(buf, "Reject ", 7) == 0) {
+                            break;
+                        }
                     }
                 }
             }
