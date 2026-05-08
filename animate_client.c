@@ -97,8 +97,6 @@ int main(int argc, char** argv, char** envp) {
     };
 
     int status = 0;
-    int stdin_open = 1;
-    int pending_disconnect = 0;
     char username[33] = {0};
 
     fd_set read_fds;
@@ -106,13 +104,11 @@ int main(int argc, char** argv, char** envp) {
     // Begin communications
     while (1) {
         FD_ZERO(&read_fds);
-        if (stdin_open) {
-            FD_SET(STDIN_FILENO, &read_fds);
-        }
+        FD_SET(STDIN_FILENO, &read_fds);
         FD_SET(fd[1], &read_fds);
 
         int max_fd = fd[1];
-        if (stdin_open && STDIN_FILENO > max_fd) {
+        if (STDIN_FILENO > max_fd) {
             max_fd = STDIN_FILENO;
         }
 
@@ -124,7 +120,7 @@ int main(int argc, char** argv, char** envp) {
         }
 
         // Input
-        if (stdin_open && FD_ISSET(STDIN_FILENO, &read_fds)) {
+        if (FD_ISSET(STDIN_FILENO, &read_fds)) {
             char *line = NULL;
             size_t len = 0;
 
@@ -134,7 +130,6 @@ int main(int argc, char** argv, char** envp) {
                 free(line);
                 if (feof(stdin)) {
                     // Stdin closes in tests, keep draining server output
-                    stdin_open = 0;
                     clearerr(stdin);
                     continue;
                 }
@@ -150,8 +145,7 @@ int main(int argc, char** argv, char** envp) {
                 write(fd[0], line, n);
                 if (strcmp(line, "Disconnect\n") == 0) {
                     // Wait for final server reply before exiting.
-                    pending_disconnect = 1;
-                    stdin_open = 0;
+                    break;
                 }
                 if (strncmp(line, "Login ", 6) == 0) {
                     line[n - 1] = '\0';
@@ -214,10 +208,6 @@ int main(int argc, char** argv, char** envp) {
                         fflush(stdout);
                     }
                 }
-            }
-
-            if (pending_disconnect) {
-                break;
             }
         }
     }
