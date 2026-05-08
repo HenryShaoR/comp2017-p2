@@ -97,16 +97,25 @@ int main(int argc, char** argv, char** envp) {
     };
 
     int status = 0;
+    int stdin_open = 1;
+    int pending_disconnect = 0;
 
     fd_set read_fds;
 
     // Begin communications
     while (1) {
         FD_ZERO(&read_fds);
-        FD_SET(STDIN_FILENO, &read_fds);
+        if (stdin_open) {
+            FD_SET(STDIN_FILENO, &read_fds);
+        }
         FD_SET(fd[1], &read_fds);
 
-        int ret = select(fd[1] + 1, &read_fds, NULL, NULL, NULL);
+        int max_fd = fd[1];
+        if (stdin_open && STDIN_FILENO > max_fd) {
+            max_fd = STDIN_FILENO;
+        }
+
+        int ret = select(max_fd + 1, &read_fds, NULL, NULL, NULL);
 
         if (ret < 0 && errno != EINTR) {
             status = 1;
@@ -114,14 +123,24 @@ int main(int argc, char** argv, char** envp) {
         }
 
         // Input
-        if (FD_ISSET(STDIN_FILENO, &read_fds)) {
+        if (stdin_open && FD_ISSET(STDIN_FILENO, &read_fds)) {
             char *line = NULL;
             size_t len = 0;
 
             ssize_t n = getline(&line, &len, stdin);
 
-            if (n < 0 && errno != EINTR) {
+            if (n < 0) {
                 free(line);
+                if (feof(stdin)) {
+                    // Stdin closes in tests, keep draining server output
+                    stdin_open = 0;
+                    clearerr(stdin);
+                    continue;
+                }
+                if (errno == EINTR) {
+                    // Interrupted by a signal
+                    continue;
+                }
                 status = 1;
                 break;
             }
@@ -129,8 +148,9 @@ int main(int argc, char** argv, char** envp) {
             if (n > 0) {
                 write(fd[0], line, n);
                 if (strcmp(line, "Disconnect\n") == 0) {
-                    free(line);
-                    break;
+                    // Wait for final server reply before exiting.
+                    pending_disconnect = 1;
+                    stdin_open = 0;
                 }
             }
             free(line);
@@ -153,6 +173,7 @@ int main(int argc, char** argv, char** envp) {
                 for (int i = 0; i < RES_COUNT; i++) {
                     if (strcmp(buf, MAP[i].match) == 0) {
                         printf("%s\n", MAP[i].output);
+                        fflush(stdout);
                         printed = 1;
                         break;
                     }
@@ -160,10 +181,16 @@ int main(int argc, char** argv, char** envp) {
                 if (printed == 0) {
                     if (strncmp(buf, "0 ", 2) == 0) {
                         printf("Success %s\n", buf + 2);
+                        fflush(stdout);
                     } else {
                         printf("%s\n", buf);
+                        fflush(stdout);
                     }
                 }
+            }
+
+            if (pending_disconnect) {
+                break;
             }
         }
     }
