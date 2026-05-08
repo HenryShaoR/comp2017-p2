@@ -311,6 +311,17 @@ void process_messages(const struct handler* HANDLERS,
         if (ret_val != NULL) {
             // Include the trailing \0
             write(session->s2c, ret_val, strlen(ret_val) + 1);
+
+            if (strncmp(ret_val, "Reject ", 7) == 0) {
+                // Login unsuccessful, disconnect the session
+                // TODO: non-blocking
+                sleep(1);
+                free(ret_val);
+                unregister_session(session, sys);
+                close_session_s2c(session);
+                return;
+            }
+
             free(ret_val);
 
             // Handle disconnection: close pipes
