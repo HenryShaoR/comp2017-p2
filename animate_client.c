@@ -87,16 +87,17 @@ int main(int argc, char** argv, char** envp) {
         char* match;
         char* output;
     } MAP [RES_COUNT] = {
-        {"-1",     "RPC Failed"},
-        {"-2",     "Value Error"},
-        {"-3",     "Internal Error"},
-        {"0",      "Success"},
-        {"0 -1",   "Data write failed"},
-        {"0 0 -1", "Movie write failed"},
-        {"0 0 0" , "Success"}
+        {"-1\n",     "RPC Failed"},
+        {"-2\n",     "Value Error"},
+        {"-3\n",     "Internal Error"},
+        {"0\n",      "Success"},
+        {"0 -1\n",   "Data write failed"},
+        {"0 0 -1\n", "Movie write failed"},
+        {"0 0 0\n" , "Success"}
     };
 
     int status = 0;
+    int logging_in = 0;
     char username[33] = {0};
 
     fd_set read_fds;
@@ -119,7 +120,7 @@ int main(int argc, char** argv, char** envp) {
             break;
         }
 
-        // Input
+        // Send
         if (FD_ISSET(STDIN_FILENO, &read_fds)) {
             char *line = NULL;
             size_t len = 0;
@@ -144,18 +145,21 @@ int main(int argc, char** argv, char** envp) {
             if (n > 0) {
                 write(fd[0], line, n);
                 if (strcmp(line, "Disconnect\n") == 0) {
-                    // Wait for final server reply before exiting.
+                    free(line);
                     break;
                 }
                 if (strncmp(line, "Login ", 6) == 0) {
                     line[n - 1] = '\0';
                     strcpy(username, line + 6);
+                    logging_in = 1;
+                } else {
+                    logging_in = 0;
                 }
             }
             free(line);
         }
 
-        // Output
+        // Receive
         if (FD_ISSET(fd[1], &read_fds)) {
             char buf[MAX_RET_LEN + 1] = {0};
 
@@ -170,21 +174,20 @@ int main(int argc, char** argv, char** envp) {
                 buf[n] = '\0';
 
                 // Handle login
-                if (username[0] != '\0') {
+                if (logging_in) {
                     // Logging in
                     if (strncmp(buf, "Reject ", 7) == 0) {
                         // Rejected
-                        printf("%s\n", buf);
+                        printf("%s", buf);
                         fflush(stdout);
                         break;
                     }
                     if (buf[0] != '-') {
                         // Success
-                        printf("Welcome %s. Your balance is %s\n",
+                        printf("Welcome %s. Your balance is %s",
                             username, buf);
                         fflush(stdout);
                         username[0] = '\0';
-                        // Error
                         continue;
                     }
                 }
@@ -201,10 +204,10 @@ int main(int argc, char** argv, char** envp) {
                 }
                 if (printed == 0) {
                     if (strncmp(buf, "0 ", 2) == 0) {
-                        printf("Success %s\n", buf + 2);
+                        printf("Success %s", buf + 2);
                         fflush(stdout);
                     } else {
-                        printf("%s\n", buf);
+                        printf("%s", buf);
                         fflush(stdout);
                     }
                 }

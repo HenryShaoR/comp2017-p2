@@ -124,7 +124,6 @@ void register_session(struct system* sys, int conn_fd) {
     if (s2c_fd == -1) {
         perror("open s2c");
         unregister_session(session, sys);
-        close_session_s2c(session);
         return;
     }
 
@@ -139,7 +138,6 @@ void register_session(struct system* sys, int conn_fd) {
     if (epoll_ctl(sys->epoll_fd, EPOLL_CTL_ADD, c2s_fd, &ev) == -1) {
         perror("epoll_ctl ADD c2s");
         unregister_session(session, sys);
-        close_session_s2c(session);
     }
 }
 
@@ -229,7 +227,7 @@ void unregister_session(struct session* session, struct system* sys) {
         unregister_user(user, sys);
     }
 
-    // Close c2s
+    // Close FIFOs
     if (session->c2s != -1) {
         // Delete the c2s FIFO from epoll
         epoll_ctl(sys->epoll_fd, EPOLL_CTL_DEL, session->c2s, NULL);
@@ -238,17 +236,11 @@ void unregister_session(struct session* session, struct system* sys) {
         session->c2s = -1;
     }
 
-    // session will be used to send the final ret_val
-    // through s2c and be freed in close_session_s2c
-}
-
-void close_session_s2c(struct session* session) {
-    if (session == NULL) {
-        return;
-    }
     if (session->s2c != -1) {
         close(session->s2c);
+        session->s2c = -1;
     }
+
     free(session);
 }
 
@@ -265,7 +257,6 @@ void unregister_terminated_sessions(struct system* sys) {
             if (kill(session->pid, 0) == -1 && errno == ESRCH) {
                 // If sending signal fails (client disconnects abnormally)
                 unregister_session(session, sys);  // Unregister session
-                close_session_s2c(session);
             }
             curr_session = next_session;
         }
@@ -284,7 +275,6 @@ void process_messages(const struct handler* HANDLERS,
     if (n == 0) {
         // Client fails to send any data
         unregister_session(session, sys);
-        close_session_s2c(session);
         return;
     }
     if (n < 0) {
@@ -294,7 +284,6 @@ void process_messages(const struct handler* HANDLERS,
         }
         perror("read c2s");
         unregister_session(session, sys);
-        close_session_s2c(session);
         return;
     }
     buf[n] = '\0';
@@ -309,6 +298,12 @@ void process_messages(const struct handler* HANDLERS,
         handle_rpc(HANDLERS, cmd, session, sys, &ret_val);
 
         if (ret_val != NULL) {
+            // Handle disconnection: No write
+            if (strcmp(cmd, "Disconnect") == 0) {
+                free(ret_val);
+                return;
+            }
+
             // Include the trailing \0
             write(session->s2c, ret_val, strlen(ret_val) + 1);
 
@@ -318,17 +313,10 @@ void process_messages(const struct handler* HANDLERS,
                 sleep(1);
                 free(ret_val);
                 unregister_session(session, sys);
-                close_session_s2c(session);
                 return;
             }
 
             free(ret_val);
-
-            // Handle disconnection: close pipes
-            if (strcmp(cmd, "Disconnect") == 0) {
-                close_session_s2c(session);
-                return;
-            }
         }
         // Next command
         cmd = strtok_r(NULL, "\n", &save_ptr);
@@ -427,14 +415,14 @@ void handle_rpc(const struct handler* HANDLERS, const char* cmd,
 
     char** args = malloc(sizeof(char*) * MAX_SPLIT);
     if (args == NULL) {
-        asprintf(ret_val, "-3");
+        asprintf(ret_val, "-3\n");
         return;
     }
 
     int split_count = split(cmd, args);
     if (split_count == -3 || split_count == 0) {
         free(args);
-        asprintf(ret_val, "-3");
+        asprintf(ret_val, "-3\n");
         return;
     }
 
@@ -443,7 +431,7 @@ void handle_rpc(const struct handler* HANDLERS, const char* cmd,
             if (split_count != HANDLERS[i].argc) {
                 free_str_arr(args, split_count);
                 free(args);
-                asprintf(ret_val, "-1");
+                asprintf(ret_val, "-1\n");
                 return;
             }
             if ((strcmp(args[0], "Login") != 0) &&
@@ -452,7 +440,7 @@ void handle_rpc(const struct handler* HANDLERS, const char* cmd,
                 // user performs operation before log in
                 free_str_arr(args, split_count);
                 free(args);
-                asprintf(ret_val, "Not logged in");
+                asprintf(ret_val, "Not logged in\n");
                 return;
             }
             HANDLERS[i].handle(args, session, sys, ret_val);
@@ -463,7 +451,7 @@ void handle_rpc(const struct handler* HANDLERS, const char* cmd,
     }
     free_str_arr(args, split_count);
     free(args);
-    asprintf(ret_val, "-1");
+    asprintf(ret_val, "-1\n");
 }
 
 // Handlers
@@ -480,14 +468,14 @@ void create_canvas(char** args, struct session* session,
     int err3 = parse_color_t(args[3], &bg_color);
 
     if (err1 != 0 || err2 != 0 || err3 != 0) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
     struct canvas* canvas = animate_create_canvas(height, width, bg_color);
 
     if (canvas == NULL) {
-        asprintf(ret_val, "0 0");  // Invalid handle
+        asprintf(ret_val, "0 0\n");  // Invalid handle
         return;
     }
 
@@ -501,7 +489,7 @@ void create_canvas(char** args, struct session* session,
         free(canvas_wrapper);
         free(editors);
         free(placements);
-        asprintf(ret_val, "-3");
+        asprintf(ret_val, "-3\n");
         return;
     }
 
@@ -522,11 +510,11 @@ void create_canvas(char** args, struct session* session,
         free(editors);
         free(placements);
         free(canvas_wrapper);
-        asprintf(ret_val, "-3");
+        asprintf(ret_val, "-3\n");
         return;
     }
 
-    asprintf(ret_val, "0 %llu", (unsigned long long) canvas_wrapper->id);
+    asprintf(ret_val, "0 %llu\n", (unsigned long long) canvas_wrapper->id);
 }
 
 void destroy_canvas(char** args, struct session* session,
@@ -537,7 +525,7 @@ void destroy_canvas(char** args, struct session* session,
     int err = parse_size_t(args[1], &canvas_id);
 
     if (err != 0) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
@@ -545,7 +533,7 @@ void destroy_canvas(char** args, struct session* session,
         get(canvas_wrapper_node, sys->canvases, &canvas_id);
 
     if (canvas_node == NULL) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
@@ -554,7 +542,7 @@ void destroy_canvas(char** args, struct session* session,
     if (!canvas_permission(canvas, session->user)) {
         // Assume everyone has access can delete the canvas.
         // No permission
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
@@ -563,7 +551,7 @@ void destroy_canvas(char** args, struct session* session,
 
     if (active_usage > 1) {
         // Other users are still using
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
@@ -587,7 +575,7 @@ void destroy_canvas(char** args, struct session* session,
     foreach(canvas->editor_id, free_id_wrapper);
     free_list(canvas->editor_id);
     free(canvas);
-    asprintf(ret_val, "0");
+    asprintf(ret_val, "0\n");
 }
 
 void create_sprite(char** args, struct session* session,
@@ -598,7 +586,7 @@ void create_sprite(char** args, struct session* session,
     struct sprite* sprite = animate_create_sprite(filepath);
 
     if (sprite == NULL) {
-        asprintf(ret_val, "0 0");  // Invalid handle
+        asprintf(ret_val, "0 0\n");  // Invalid handle
         return;
     }
 
@@ -607,7 +595,7 @@ void create_sprite(char** args, struct session* session,
 
     if (sprite_wrapper == NULL) {
         animate_destroy_sprite(sprite);
-        asprintf(ret_val, "-3");
+        asprintf(ret_val, "-3\n");
         return;
     }
 
@@ -621,11 +609,11 @@ void create_sprite(char** args, struct session* session,
     if (err != 0) {
         animate_destroy_sprite(sprite);
         free(sprite_wrapper);
-        asprintf(ret_val, "-3");
+        asprintf(ret_val, "-3\n");
         return;
     }
 
-    asprintf(ret_val, "0 %llu", (unsigned long long) sprite_wrapper->id);
+    asprintf(ret_val, "0 %llu\n", (unsigned long long) sprite_wrapper->id);
 }
 
 void create_rectangle(char** args, struct session* session,
@@ -642,14 +630,14 @@ void create_rectangle(char** args, struct session* session,
     int err4 = parse_bool(args[4], &filled);
 
     if (err1 != 0 || err2 != 0 || err3 != 0 || err4 != 0) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
     struct sprite* sprite = animate_create_rectangle(width, height, c, filled);
 
     if (sprite == NULL) {
-        asprintf(ret_val, "0 0");  // Invalid handle
+        asprintf(ret_val, "0 0\n");  // Invalid handle
         return;
     }
 
@@ -658,7 +646,7 @@ void create_rectangle(char** args, struct session* session,
 
     if (sprite_wrapper == NULL) {
         animate_destroy_sprite(sprite);
-        asprintf(ret_val, "-3");
+        asprintf(ret_val, "-3\n");
         return;
     }
 
@@ -672,10 +660,10 @@ void create_rectangle(char** args, struct session* session,
     if (err != 0) {
         animate_destroy_sprite(sprite);
         free(sprite_wrapper);
-        asprintf(ret_val, "-3");
+        asprintf(ret_val, "-3\n");
         return;
     }
-    asprintf(ret_val, "0 %llu", (unsigned long long) sprite_wrapper->id);
+    asprintf(ret_val, "0 %llu\n", (unsigned long long) sprite_wrapper->id);
 }
 
 void create_circle(char** args, struct session* session,
@@ -690,14 +678,14 @@ void create_circle(char** args, struct session* session,
     int err3 = parse_bool(args[3], &filled);
 
     if (err1 != 0 || err2 != 0 || err3 != 0) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
     struct sprite* sprite = animate_create_circle(radius, c, filled);
 
     if (sprite == NULL) {
-        asprintf(ret_val, "0 0");  // Invalid handle
+        asprintf(ret_val, "0 0\n");  // Invalid handle
         return;
     }
 
@@ -706,7 +694,7 @@ void create_circle(char** args, struct session* session,
 
     if (sprite_wrapper == NULL) {
         animate_destroy_sprite(sprite);
-        asprintf(ret_val, "-3");
+        asprintf(ret_val, "-3\n");
         return;
     }
 
@@ -720,11 +708,11 @@ void create_circle(char** args, struct session* session,
     if (err != 0) {
         animate_destroy_sprite(sprite);
         free(sprite_wrapper);
-        asprintf(ret_val, "-3");
+        asprintf(ret_val, "-3\n");
         return;
     }
 
-    asprintf(ret_val, "0 %llu", (unsigned long long) sprite_wrapper->id);
+    asprintf(ret_val, "0 %llu\n", (unsigned long long) sprite_wrapper->id);
 }
 
 void destroy_sprite(char** args, struct session* session,
@@ -737,7 +725,7 @@ void destroy_sprite(char** args, struct session* session,
     int err = parse_size_t(args[1], &sprite_id);
 
     if (err != 0) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
@@ -745,7 +733,7 @@ void destroy_sprite(char** args, struct session* session,
         get(sprite_wrapper_node, sys->sprites, &sprite_id);
 
     if (sprite_node == NULL) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
@@ -753,19 +741,19 @@ void destroy_sprite(char** args, struct session* session,
 
     if (!sprite_permission(sprite_wrapper, session->user)) {
         // No permission
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
     if (animate_destroy_sprite(sprite_wrapper->obj)) {
         // error
-        asprintf(ret_val, "0 1");
+        asprintf(ret_val, "0 1\n");
         return;
     }
     // success
     remove_node(sys->sprites, sprite_node);
     free(sprite_wrapper);
-    asprintf(ret_val, "0 0");
+    asprintf(ret_val, "0 0\n");
 }
 
 void place_sprite(char** args, struct session* session,
@@ -782,7 +770,7 @@ void place_sprite(char** args, struct session* session,
     int err4 = parse_ssize_t(args[4], &y);
 
     if (err1 != 0 || err2 != 0 || err3 != 0 || err4 != 0) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
@@ -792,7 +780,7 @@ void place_sprite(char** args, struct session* session,
         get(sprite_wrapper_node, sys->sprites, &sprite_id);
 
     if (canvas_node == NULL || sprite_node == NULL) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
@@ -802,7 +790,7 @@ void place_sprite(char** args, struct session* session,
     if (!canvas_permission(canvas, session->user) ||
         !sprite_permission(sprite, session->user)) {
         // No permission
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
@@ -810,7 +798,7 @@ void place_sprite(char** args, struct session* session,
         canvas->obj, sprite->obj, x, y);
 
     if (placement == NULL) {
-        asprintf(ret_val, "0 0");  // Invalid handle
+        asprintf(ret_val, "0 0\n");  // Invalid handle
         return;
     }
 
@@ -818,7 +806,7 @@ void place_sprite(char** args, struct session* session,
         malloc(sizeof(struct placement_wrapper));
 
     if (placement_wrapper == NULL) {
-        asprintf(ret_val, "-3");
+        asprintf(ret_val, "-3\n");
         return;
     }
 
@@ -835,11 +823,11 @@ void place_sprite(char** args, struct session* session,
     if (err != 0) {
         animate_destroy_placement(placement);
         free(placement_wrapper);
-        asprintf(ret_val, "-3");
+        asprintf(ret_val, "-3\n");
         return;
     }
 
-    asprintf(ret_val, "0 %llu", (unsigned long long) placement_wrapper->id);
+    asprintf(ret_val, "0 %llu\n", (unsigned long long) placement_wrapper->id);
 }
 
 void placement_up(char** args, struct session* session,
@@ -850,14 +838,14 @@ void placement_up(char** args, struct session* session,
     int err = parse_size_t(args[1], &placement_id);
 
     if (err != 0) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
     struct node* placement_node = get_placement(sys->canvases, &placement_id);
 
     if (placement_node == NULL) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
@@ -865,12 +853,12 @@ void placement_up(char** args, struct session* session,
 
     if (!placement_permission(placement, session->user)) {
         // No permission
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
     animate_placement_up(placement->obj);
-    asprintf(ret_val, "0");
+    asprintf(ret_val, "0\n");
 }
 
 void placement_down(char** args, struct session* session,
@@ -881,14 +869,14 @@ void placement_down(char** args, struct session* session,
     int err = parse_size_t(args[1], &placement_id);
 
     if (err != 0) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
     struct node* placement_node = get_placement(sys->canvases, &placement_id);
 
     if (placement_node == NULL) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
@@ -896,12 +884,12 @@ void placement_down(char** args, struct session* session,
 
     if (!placement_permission(placement, session->user)) {
         // No permission
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
     animate_placement_down(placement->obj);
-    asprintf(ret_val, "0");
+    asprintf(ret_val, "0\n");
 }
 
 void placement_top(char** args, struct session* session,
@@ -912,14 +900,14 @@ void placement_top(char** args, struct session* session,
     int err = parse_size_t(args[1], &placement_id);
 
     if (err != 0) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
     struct node* placement_node = get_placement(sys->canvases, &placement_id);
 
     if (placement_node == NULL) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
@@ -927,12 +915,12 @@ void placement_top(char** args, struct session* session,
 
     if (!placement_permission(placement, session->user)) {
         // No permission
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
     animate_placement_top(placement->obj);
-    asprintf(ret_val, "0");
+    asprintf(ret_val, "0\n");
 }
 
 void placement_bottom(char** args, struct session* session,
@@ -943,14 +931,14 @@ void placement_bottom(char** args, struct session* session,
     int err = parse_size_t(args[1], &placement_id);
 
     if (err != 0) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
     struct node* placement_node = get_placement(sys->canvases, &placement_id);
 
     if (placement_node == NULL) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
@@ -958,12 +946,12 @@ void placement_bottom(char** args, struct session* session,
 
     if (!placement_permission(placement, session->user)) {
         // No permission
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
     animate_placement_bottom(placement->obj);
-    asprintf(ret_val, "0");
+    asprintf(ret_val, "0\n");
 }
 
 void destroy_placement(char** args, struct session* session,
@@ -974,14 +962,14 @@ void destroy_placement(char** args, struct session* session,
     int err = parse_size_t(args[1], &placement_id);
 
     if (err != 0) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
     struct node* placement_node = get_placement(sys->canvases, &placement_id);
 
     if (placement_node == NULL) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
@@ -989,7 +977,7 @@ void destroy_placement(char** args, struct session* session,
 
     if (!placement_permission(placement, session->user)) {
         // No permission
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
@@ -998,7 +986,7 @@ void destroy_placement(char** args, struct session* session,
     remove_node(placement->canvas->placements, placement_node);
     free(placement);
 
-    asprintf(ret_val, "0");
+    asprintf(ret_val, "0\n");
 }
 
 void set_animation_params(char** args, struct session* session,
@@ -1017,14 +1005,14 @@ void set_animation_params(char** args, struct session* session,
     int err5 = parse_ssize_t(args[5], &ay);
 
     if (err1 != 0 || err2 != 0 || err3 != 0 || err4 != 0 || err5 != 0) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
     struct node* placement_node = get_placement(sys->canvases, &placement_id);
 
     if (placement_node == NULL) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
@@ -1032,21 +1020,21 @@ void set_animation_params(char** args, struct session* session,
 
     if (!placement_permission(placement, session->user)) {
         // No permission
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
     // delegate to libanimate
     animate_set_animation_params(placement->obj, vx, vy, ax, ay);
 
-    asprintf(ret_val, "0");
+    asprintf(ret_val, "0\n");
 }
 
 void login(char** args, struct session* session,
     struct system* sys, char** ret_val) {
 
     if (session == NULL) {
-        asprintf(ret_val, "-3");
+        asprintf(ret_val, "-3\n");
         return;
     }
     // Get the current session from the not logged-in session list
@@ -1056,7 +1044,7 @@ void login(char** args, struct session* session,
 
     if (session_n == NULL) {
         // Already logged in
-        asprintf(ret_val, "-1");
+        asprintf(ret_val, "-1\n");
         return;
     }
 
@@ -1073,7 +1061,7 @@ void login(char** args, struct session* session,
             // Check balance
             if (user->balance <= 0) {
                 // Insufficient balance
-                asprintf(ret_val, "Reject BALANCE");
+                asprintf(ret_val, "Reject BALANCE\n");
                 return;
             }
             // Sufficient balance
@@ -1081,13 +1069,13 @@ void login(char** args, struct session* session,
             remove_node_no_free(not_logged_in->sessions, session_n);
             session->user = user;
             append_node(user->sessions, session_n);
-            asprintf(ret_val, "%lld", (long long) user->balance);
+            asprintf(ret_val, "%lld\n", (long long) user->balance);
             return;
         }
         curr_user = curr_user->next;
     }
     // User not found
-    asprintf(ret_val, "Reject UNAUTHORISED");
+    asprintf(ret_val, "Reject UNAUTHORISED\n");
 }
 
 void disconnect(char** args, struct session* session,
@@ -1095,7 +1083,7 @@ void disconnect(char** args, struct session* session,
 
     (void) args;
     unregister_session(session, sys);
-    asprintf(ret_val, "0");
+    asprintf(ret_val, "0\n");
 }
 
 void generate(char** args, struct session* session,
@@ -1114,7 +1102,7 @@ void generate(char** args, struct session* session,
     int err4 = parse_size_t(args[5], &rate);
 
     if (err1 != 0 || err2 != 0 || err3 != 0 || err4 != 0 || rate == 0) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
@@ -1122,7 +1110,7 @@ void generate(char** args, struct session* session,
         get(canvas_wrapper_node, sys->canvases, &canvas_id);
 
     if (canvas_node == NULL) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
@@ -1130,7 +1118,7 @@ void generate(char** args, struct session* session,
 
     if (!canvas_permission(canvas, session->user)) {
         // No permission
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
@@ -1138,7 +1126,7 @@ void generate(char** args, struct session* session,
     char *dat = malloc(strlen(filename) + 5);
     if (dat == NULL) {
         // Fail to malloc
-        asprintf(ret_val, "-3");
+        asprintf(ret_val, "-3\n");
         return;
     }
     strcpy(dat, filename);
@@ -1149,7 +1137,7 @@ void generate(char** args, struct session* session,
     if (dat_file == NULL) {
         // Fail to open dat file
         free(dat);
-        asprintf(ret_val, "0 -1");
+        asprintf(ret_val, "0 -1\n");
         return;
     }
 
@@ -1162,7 +1150,7 @@ void generate(char** args, struct session* session,
         if (frame_bytes == NULL) {
             fclose(dat_file);
             free(dat);
-            asprintf(ret_val, "-3");
+            asprintf(ret_val, "-3\n");
             return;
         }
 
@@ -1175,7 +1163,7 @@ void generate(char** args, struct session* session,
         if (bytes_written != frame_size) {
             fclose(dat_file);
             free(dat);
-            asprintf(ret_val, "0 -1");
+            asprintf(ret_val, "0 -1\n");
             return;
         }
     }
@@ -1188,7 +1176,7 @@ void generate(char** args, struct session* session,
         char *log = malloc(strlen(filename) + 5);
         if (log == NULL) {
             free(dat);
-            asprintf(ret_val, "-3");
+            asprintf(ret_val, "-3\n");
             return;
         }
         strcpy(log, filename);
@@ -1200,19 +1188,19 @@ void generate(char** args, struct session* session,
 
         if (log_fd < 0) {
             free(dat);
-            asprintf(ret_val, "0 0 -1");
+            asprintf(ret_val, "0 0 -1\n");
             return;
         }
 
         // Set stdout and stderr to the log file
         if (dup2(log_fd, STDOUT_FILENO) < 0) {
             free(dat);
-            asprintf(ret_val, "0 0 -1");
+            asprintf(ret_val, "0 0 -1\n");
             return;
         }
         if (dup2(log_fd, STDERR_FILENO) < 0) {
             free(dat);
-            asprintf(ret_val, "0 0 -1");
+            asprintf(ret_val, "0 0 -1\n");
             return;
         }
         close(log_fd);
@@ -1223,7 +1211,7 @@ void generate(char** args, struct session* session,
             canvas->width, (unsigned long long) canvas->height);
         if (resolution == NULL) {
             free(dat);
-            asprintf(ret_val, "-3");
+            asprintf(ret_val, "-3\n");
             return;
         }
 
@@ -1231,7 +1219,7 @@ void generate(char** args, struct session* session,
         char *mp4 = malloc(strlen(filename) + 5);
         if (mp4 == NULL) {
             free(dat);
-            asprintf(ret_val, "-3");
+            asprintf(ret_val, "-3\n");
             return;
         }
         strcpy(mp4, filename);
@@ -1264,17 +1252,17 @@ void generate(char** args, struct session* session,
         free(dat);
         free(mp4);
         free(resolution);
-        asprintf(ret_val, "0 0 -1");
+        asprintf(ret_val, "0 0 -1\n");
         return;
     }
     free(dat);
     if (pid < 0) {
-        asprintf(ret_val, "-3");
+        asprintf(ret_val, "-3\n");
         return;
     }
     // Parent
     waitpid(pid, NULL, 0);
-    asprintf(ret_val, "0 0 0");
+    asprintf(ret_val, "0 0 0\n");
 }
 
 void share_canvas(char** args, struct session* session,
@@ -1285,7 +1273,7 @@ void share_canvas(char** args, struct session* session,
     int err = parse_size_t(args[1], &canvas_id);
 
     if (err != 0) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
@@ -1293,7 +1281,7 @@ void share_canvas(char** args, struct session* session,
         get(canvas_wrapper_node, sys->canvases, &canvas_id);
 
     if (canvas_node == NULL) {
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
 
@@ -1304,7 +1292,7 @@ void share_canvas(char** args, struct session* session,
 
         if (strcmp(session->user->username, args[2]) == 0) {
             // Adding him/herself as a collaborator
-            asprintf(ret_val, "-2");
+            asprintf(ret_val, "-2\n");
             return;
         }
 
@@ -1322,23 +1310,23 @@ void share_canvas(char** args, struct session* session,
                 struct id_wrapper* id_wrapper =
                     malloc(sizeof(struct id_wrapper));
                 if (id_wrapper == NULL) {
-                    asprintf(ret_val, "-3");
+                    asprintf(ret_val, "-3\n");
                     return;
                 }
 
                 id_wrapper->id = curr_user->id;
                 if (append(canvas->editor_id, id_wrapper) != 0) {
                     free(id_wrapper);
-                    asprintf(ret_val, "-3");
+                    asprintf(ret_val, "-3\n");
                     return;
                 }
-                asprintf(ret_val, "0");
+                asprintf(ret_val, "0\n");
                 return;
             }
             curr = curr->next;
         }
         // The username is not found
-        asprintf(ret_val, "-2");
+        asprintf(ret_val, "-2\n");
         return;
     }
     // Not owner
@@ -1350,34 +1338,34 @@ void share_canvas(char** args, struct session* session,
             get(user_node, sys->users, &(canvas->owner_id));
         if (creator_node == NULL) {
             // Creator has disconnected/cannot be found
-            asprintf(ret_val, "-2");
+            asprintf(ret_val, "-2\n");
             return;
         }
         struct user* creator = creator_node->data;
         if (strcmp(creator->username, args[2]) != 0) {
             // Username is not the creator
-            asprintf(ret_val, "-2");
+            asprintf(ret_val, "-2\n");
             return;
         }
 
         // Add new collaborator
         struct id_wrapper* id_wrapper = malloc(sizeof(struct id_wrapper));
         if (id_wrapper == NULL) {
-            asprintf(ret_val, "-3");
+            asprintf(ret_val, "-3\n");
             return;
         }
 
         id_wrapper->id = session->user->id;
         if (append(canvas->editor_id, id_wrapper) != 0) {
             free(id_wrapper);
-            asprintf(ret_val, "-3");
+            asprintf(ret_val, "-3\n");
             return;
         }
-        asprintf(ret_val, "0");
+        asprintf(ret_val, "0\n");
         return;
     }
     // Already a collaborator
-    asprintf(ret_val, "-2");
+    asprintf(ret_val, "-2\n");
 }
 
 void barrier(char** args, struct session* client,
@@ -1387,5 +1375,5 @@ void barrier(char** args, struct session* client,
     (void) client;
     (void) sys;
     (void) ret_val;
-    asprintf(ret_val, "0");
+    asprintf(ret_val, "0\n");
 }
