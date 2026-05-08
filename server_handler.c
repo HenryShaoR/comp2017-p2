@@ -1155,7 +1155,7 @@ void generate(char** args, struct session* session,
 
     // Store bytes
     size_t frame_size = animate_frame_size_bytes(canvas->obj);
-    for (size_t i = start * rate; i < end * rate; i++) {
+    for (size_t i = start * rate; i < (end + 1) * rate; i++) {
         // Generate frame
         void* frame_bytes = malloc(frame_size);
 
