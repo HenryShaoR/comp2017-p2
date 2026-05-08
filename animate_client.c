@@ -138,7 +138,7 @@ int main(int argc, char** argv, char** envp) {
 
         // Output
         if (FD_ISSET(fd[1], &read_fds)) {
-            char buf[MAX_RET_LEN + 1];
+            char buf[MAX_RET_LEN + 1] = {0};
 
             ssize_t n = read(fd[1], buf, MAX_RET_LEN);
 
@@ -148,6 +148,7 @@ int main(int argc, char** argv, char** envp) {
             }
 
             if (n > 0) {
+                buf[n] = '\0';
                 int printed = 0;
                 for (int i = 0; i < RES_COUNT; i++) {
                     if (strcmp(buf, MAP[i].match) == 0) {

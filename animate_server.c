@@ -5,7 +5,6 @@
 #include <stdlib.h>
 #include <sys/types.h>
 #include <sys/stat.h>
-#include <pthread.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -227,7 +226,7 @@ int main(int argc, char** argv, char** envp) {
     // Initialise the system and data storage
     struct system* sys = init(pool_size);
 
-    printf("%lld\n", (long long) getpid());
+    printf("Server PID: %lld.\n", (long long) getpid());
     fflush(stdout);
 
     start(sys, fds[0]);
