@@ -57,6 +57,8 @@ void register_session(struct system* sys, int conn_fd) {
     }
 
     // Make FIFOs
+    unlink(c2s_path);
+    unlink(s2c_path);
     if (mkfifo(c2s_path, 0666) == -1 || mkfifo(s2c_path, 0666) == -1) {
         perror("mkfifo");
         unlink(c2s_path);
