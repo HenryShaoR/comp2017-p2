@@ -99,6 +99,7 @@ int main(int argc, char** argv, char** envp) {
     int status = 0;
     int stdin_open = 1;
     int pending_disconnect = 0;
+    char username[33] = {0};
 
     fd_set read_fds;
 
@@ -152,6 +153,10 @@ int main(int argc, char** argv, char** envp) {
                     pending_disconnect = 1;
                     stdin_open = 0;
                 }
+                if (strncmp(line, "Login ", 6) == 0) {
+                    line[n - 1] = '\0';
+                    strcpy(username, line + 6);
+                }
             }
             free(line);
         }
@@ -169,6 +174,26 @@ int main(int argc, char** argv, char** envp) {
 
             if (n > 0) {
                 buf[n] = '\0';
+
+                // Handle login
+                if (username[0] != '\0') {
+                    // Logging in
+                    if (strncmp(buf, "Reject ", 7) == 0) {
+                        // Rejected
+                        break;
+                    }
+                    if (buf[0] != '-') {
+                        // Success
+                        printf("Welcome %s. Your balance is %s\n",
+                            username, buf);
+                        fflush(stdout);
+                        username[0] = '\0';
+                        // Error
+                        continue;
+                    }
+                }
+
+                // Handling normal RPC returns
                 int printed = 0;
                 for (int i = 0; i < RES_COUNT; i++) {
                     if (strcmp(buf, MAP[i].match) == 0) {
@@ -185,9 +210,6 @@ int main(int argc, char** argv, char** envp) {
                     } else {
                         printf("%s\n", buf);
                         fflush(stdout);
-                        if (strncmp(buf, "Reject ", 7) == 0) {
-                            break;
-                        }
                     }
                 }
             }

@@ -1081,8 +1081,7 @@ void login(char** args, struct session* session,
             remove_node_no_free(not_logged_in->sessions, session_n);
             session->user = user;
             append_node(user->sessions, session_n);
-            asprintf(ret_val, "Welcome %s. Your balance is %lld",
-                user->username, (long long) user->balance);
+            asprintf(ret_val, "%lld", (long long) user->balance);
             return;
         }
         curr_user = curr_user->next;
