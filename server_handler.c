@@ -81,6 +81,7 @@ void register_session(struct system* sys, int conn_fd) {
     if (session == NULL) {
         perror("malloc");
         close(c2s_fd);
+        unlink(c2s_path);
         free(c2s_path);
         free(s2c_path);
         return;
@@ -90,12 +91,15 @@ void register_session(struct system* sys, int conn_fd) {
     session->pid = pid;
     session->c2s = c2s_fd;
     session->s2c = -1;
+    session->c2s_path = c2s_path;
+    session->s2c_path = s2c_path;
     session->user = NULL;
 
     // Append the new session in the system list
     if (append(not_logged_in->sessions, session) != 0) {
         perror("append");
         close(c2s_fd);
+        unlink(c2s_path);
         free(session);
         free(c2s_path);
         free(s2c_path);
@@ -115,10 +119,6 @@ void register_session(struct system* sys, int conn_fd) {
         if (errno != ENXIO) break;
         usleep(S2C_OPEN_RETRY_US);
     }
-
-    // Free resources no longer needed
-    free(c2s_path);
-    free(s2c_path);
 
     // Fail to open the FIFO
     if (s2c_fd == -1) {
@@ -228,18 +228,28 @@ void unregister_session(struct session* session, struct system* sys) {
     }
 
     // Close FIFOs
+
     if (session->c2s != -1) {
         // Delete the c2s FIFO from epoll
         epoll_ctl(sys->epoll_fd, EPOLL_CTL_DEL, session->c2s, NULL);
         // Close c2s FIFO
         close(session->c2s);
+        if (unlink(session->c2s_path) == -1) {
+            perror("unlink c2s");
+        }
         session->c2s = -1;
     }
 
     if (session->s2c != -1) {
         close(session->s2c);
+        if (unlink(session->s2c_path) == -1) {
+            perror("unlink s2c");
+        }
         session->s2c = -1;
     }
+
+    free(session->c2s_path);
+    free(session->s2c_path);
 
     free(session);
 }
