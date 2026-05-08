@@ -1377,4 +1377,5 @@ void barrier(char** args, struct session* client,
     (void) client;
     (void) sys;
     (void) ret_val;
+    asprintf(ret_val, "0");
 }
