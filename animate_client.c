@@ -70,8 +70,8 @@ int main(int argc, char** argv, char** envp) {
 
     // Open FIFOs
     int fd[2] = {
-        open(c2s, O_WRONLY),
-        open(s2c, O_RDONLY)
+        open(c2s, O_WRONLY | O_NONBLOCK),
+        open(s2c, O_RDONLY | O_NONBLOCK)
     };
 
     // Free strings
