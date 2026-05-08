@@ -316,8 +316,8 @@ void process_messages(const struct handler* HANDLERS,
                 return;
             }
 
-            // Include the trailing \0
-            write(session->s2c, ret_val, strlen(ret_val) + 1);
+            // Write to S2C FIFO
+            write(session->s2c, ret_val, strlen(ret_val));
 
             if (strncmp(ret_val, "Reject ", 7) == 0) {
                 // Login unsuccessful, disconnect the session
