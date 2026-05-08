@@ -23,6 +23,8 @@ struct session {
     pid_t pid;
     int c2s;                        // FD
     int s2c;                        // FD
+    char* c2s_path;                 // malloc
+    char* s2c_path;                 // malloc
     struct user* user;              // Nullable         NULL: not logged in
 };
 
