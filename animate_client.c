@@ -180,6 +180,8 @@ int main(int argc, char** argv, char** envp) {
                     // Logging in
                     if (strncmp(buf, "Reject ", 7) == 0) {
                         // Rejected
+                        printf("%s\n", buf);
+                        fflush(stdout);
                         break;
                     }
                     if (buf[0] != '-') {
