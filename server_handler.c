@@ -484,7 +484,7 @@ void create_canvas(char** args, struct session* session,
         return;
     }
 
-    if (height * width == 0) {
+    if ((height & width) == 0) {
         // Does not allow canvas with 0px height and/or width
         asprintf(ret_val, "-2\n");
         return;
@@ -1306,11 +1306,11 @@ void share_canvas(char** args, struct session* session,
     struct canvas_wrapper* canvas = canvas_node->data;
 
     if (canvas->owner_id == session->user->id) {
-        // Owner
+        // Current user is the owner
 
         if (strcmp(session->user->username, args[2]) == 0) {
             // Adding him/herself as a collaborator
-            asprintf(ret_val, "-2\n");
+            asprintf(ret_val, "0\n");
             return;
         }
 
@@ -1320,10 +1320,19 @@ void share_canvas(char** args, struct session* session,
             // Find the other user
             struct user* curr_user = curr->data;
             if (curr_user->username == NULL) {
+                // Not-logged-in user
                 curr = curr->next;
                 continue;
             }
             if (strcmp(curr_user->username, args[2]) == 0) {
+                // User found
+                if (get(id_wrapper_node, canvas->editor_id, &curr_user->id)
+                    != NULL) {
+                    // The user is already an editor
+                    asprintf(ret_val, "0\n");
+                    return;
+                }
+
                 // Add as an editor
                 struct id_wrapper* id_wrapper =
                     malloc(sizeof(struct id_wrapper));
@@ -1332,6 +1341,7 @@ void share_canvas(char** args, struct session* session,
                     return;
                 }
 
+                // Add into the editor list
                 id_wrapper->id = curr_user->id;
                 if (append(canvas->editor_id, id_wrapper) != 0) {
                     free(id_wrapper);
@@ -1383,7 +1393,7 @@ void share_canvas(char** args, struct session* session,
         return;
     }
     // Already a collaborator
-    asprintf(ret_val, "-2\n");
+    asprintf(ret_val, "0\n");
 }
 
 void barrier(char** args, struct session* client,
