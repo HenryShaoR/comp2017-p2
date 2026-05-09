@@ -484,6 +484,12 @@ void create_canvas(char** args, struct session* session,
         return;
     }
 
+    if (height * width == 0) {
+        // Does not allow canvas with 0px height and/or width
+        asprintf(ret_val, "-2\n");
+        return;
+    }
+
     struct canvas* canvas = animate_create_canvas(height, width, bg_color);
 
     if (canvas == NULL) {
