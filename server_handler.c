@@ -484,7 +484,7 @@ void create_canvas(char** args, struct session* session,
         return;
     }
 
-    if ((height & width) == 0) {
+    if (height == 0 || width == 0) {
         // Does not allow canvas with 0px height and/or width
         asprintf(ret_val, "-2\n");
         return;
