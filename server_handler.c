@@ -882,6 +882,7 @@ void place_sprite(char** args, struct session* session,
     if (placement_wrapper == NULL) {
         pthread_mutex_unlock(&sys->sprites->mutex);
         pthread_mutex_unlock(&sys->canvases->mutex);
+        animate_destroy_placement(placement);
         asprintf(ret_val, "-3\n");
         return;
     }
