@@ -1,5 +1,6 @@
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -106,7 +107,7 @@ void load_users(struct system* sys) {
 
     (sys->user_id)++;
 
-    if (append(sys->users, not_logged_in) != 0) {
+    if (append(sys->users, not_logged_in, false) != 0) {
         // Fail to malloc; not_logged_in was not added to sys->users.
         free(not_logged_in);
         free_list(not_logged_in_sessions);
@@ -160,7 +161,7 @@ void load_users(struct system* sys) {
 
         (sys->user_id)++;
 
-        if (append(sys->users, user) != 0) {
+        if (append(sys->users, user, false) != 0) {
             fclose(fp);
             free(user);
             free_list(sessions);
@@ -204,6 +205,9 @@ struct system* init(size_t pool_size) {
     sys->placement_id = 1;
     // TODO: implement pool threads
     sys->epoll_fd = -1;
+    pthread_mutex_init(&sys->canvas_id_mutex, NULL);
+    pthread_mutex_init(&sys->sprite_id_mutex, NULL);
+    pthread_mutex_init(&sys->placement_id_mutex, NULL);
 
     setup_handler(sys);
     load_users(sys);

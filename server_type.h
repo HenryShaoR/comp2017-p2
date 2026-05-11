@@ -14,7 +14,8 @@ struct node {
 struct linked_list {
     struct node* head;              // Nullable
     struct node* tail;              // Nullable
-    int size;
+    size_t size;
+    pthread_mutex_t mutex;
 };
 
 // User and session structs
@@ -79,6 +80,9 @@ struct system {
     size_t sprite_id;
     size_t placement_id;
     int epoll_fd;                   // FD
+    pthread_mutex_t canvas_id_mutex;
+    pthread_mutex_t sprite_id_mutex;
+    pthread_mutex_t placement_id_mutex;
 };
 
 #endif //SERVER_TYPE_H

@@ -13,22 +13,26 @@
 // Function prototype for comparing an element and its ID
 
 typedef int (*cmp) (const void* data, const void* id);
-typedef void (*op) (struct node* node);
+typedef void (*operation) (struct node* node);
 
 // Linked List Utils
 
 struct linked_list* new_list();
 int insert_node(struct linked_list* list, struct node* after,
-    struct node* new_node);
-int insert(struct linked_list* list, struct node* after, void* new_data);
-int append_node(struct linked_list* list, struct node* new_node);
-int append(struct linked_list* list, void* new_data);
-void remove_node(struct linked_list* list, struct node* node);
-void remove_node_no_free(struct linked_list* list, struct node* node);
-struct node* get(cmp fn, const struct linked_list* list, const void* id);
-struct node* get_placement(const struct linked_list* canvases,
-    const size_t* id);
-void foreach(const struct linked_list* list, op fn);
+    struct node* new_node, bool lock);
+int insert(struct linked_list* list, struct node* after, void* new_data,
+    bool lock);
+int append_node(struct linked_list* list, struct node* new_node, bool lock);
+int append(struct linked_list* list, void* new_data, bool lock);
+void remove_node(struct linked_list* list, struct node* node, bool lock);
+void remove_node_no_free(struct linked_list* list, struct node* node,
+    bool lock);
+struct node* get(cmp fn, struct linked_list* list, const void* id, bool lock);
+struct node* get_placement(struct linked_list* canvases,
+    const size_t* id, bool lock);
+struct node* get_session(struct system* sys, const pid_t* pid);
+struct session* find_session_by_pid(struct system* sys, pid_t pid);
+void foreach(struct linked_list* list, operation fn, bool lock);
 void free_list(struct linked_list* list);
 
 // Concrete cmp functions

@@ -2,6 +2,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -98,7 +99,7 @@ void register_session(struct system* sys, int conn_fd) {
     session->user = NULL;
 
     // Append the new session in the system list
-    if (append(not_logged_in->sessions, session) != 0) {
+    if (append(not_logged_in->sessions, session, true) != 0) {
         perror("append");
         close(c2s_fd);
         unlink(c2s_path);
@@ -125,7 +126,7 @@ void register_session(struct system* sys, int conn_fd) {
     // Fail to open the FIFO
     if (s2c_fd == -1) {
         perror("open s2c");
-        unregister_session(session, sys);
+        unregister_session(session, sys, true);
         return;
     }
 
@@ -139,7 +140,7 @@ void register_session(struct system* sys, int conn_fd) {
     };
     if (epoll_ctl(sys->epoll_fd, EPOLL_CTL_ADD, c2s_fd, &ev) == -1) {
         perror("epoll_ctl ADD c2s");
-        unregister_session(session, sys);
+        unregister_session(session, sys, true);
     }
 }
 
@@ -147,16 +148,20 @@ void unregister_user(struct user* user, struct system* sys) {
     // Remove user resources
     size_t uid = user->id;
     // Remove created placements and from canvases editor lists
+    pthread_mutex_lock(&sys->canvases->mutex);
     struct node* curr_canvas = sys->canvases->head;
     while (curr_canvas != NULL) {
         struct node* next_canvas = curr_canvas->next;
         struct canvas_wrapper* canvas = curr_canvas->data;
-        struct node* pid_node = get(id_wrapper_node, canvas->editor_id, &uid);
+        struct node* pid_node =
+            get(id_wrapper_node, canvas->editor_id, &uid, true);
 
         // Remove from editor list
         if (pid_node != NULL) {
+            pthread_mutex_lock(&canvas->editor_id->mutex);
             free(pid_node->data);
-            remove_node(canvas->editor_id, pid_node);
+            pthread_mutex_unlock(&canvas->editor_id->mutex);
+            remove_node(canvas->editor_id, pid_node, true);
         }
 
         // Not the owner any more, but others can still use the canvas
@@ -165,6 +170,7 @@ void unregister_user(struct user* user, struct system* sys) {
         }
 
         // Remove the placements created
+        pthread_mutex_lock(&canvas->placements->mutex);
         struct node* curr_placement = canvas->placements->head;
         while (curr_placement != NULL) {
             struct node* next_placement = curr_placement->next;
@@ -172,7 +178,7 @@ void unregister_user(struct user* user, struct system* sys) {
             if (placement->owner_id == uid) {
                 // Remove the current user's placements
                 animate_destroy_placement(placement->obj);
-                remove_node(canvas->placements, curr_placement);
+                remove_node(canvas->placements, curr_placement, false);
                 free(placement);
             }
             curr_placement = next_placement;
@@ -189,44 +195,63 @@ void unregister_user(struct user* user, struct system* sys) {
                 free(pw);
                 p = pnext;
             }
-            animate_destroy_canvas(canvas->obj);
-            remove_node(sys->canvases, curr_canvas);
+            // Remove all placements
+            pthread_mutex_unlock(&canvas->placements->mutex);
             free_list(canvas->placements);
-            foreach(canvas->editor_id, free_id_wrapper);
+            // Remove all editors
+            foreach(canvas->editor_id, free_id_wrapper, true);
             free_list(canvas->editor_id);
+            // Destroy and remove the canvas node
+            animate_destroy_canvas(canvas->obj);
+            remove_node(sys->canvases, curr_canvas, false);
             free(canvas);
+        } else {
+            pthread_mutex_unlock(&canvas->placements->mutex);
         }
 
         curr_canvas = next_canvas;
     }
+    pthread_mutex_unlock(&sys->canvases->mutex);
 
     // Remove created sprites
+    pthread_mutex_lock(&sys->sprites->mutex);
     struct node* curr_sprite = sys->sprites->head;
     while (curr_sprite != NULL) {
         struct node* next = curr_sprite->next;
         struct sprite_wrapper* sprite = curr_sprite->data;
         if (sprite->owner_id == uid) {
             animate_destroy_sprite(sprite->obj);
-            remove_node(sys->sprites, curr_sprite);
+            remove_node(sys->sprites, curr_sprite, false);
             free(sprite);
         }
         curr_sprite = next;
     }
+    pthread_mutex_unlock(&sys->sprites->mutex);
 }
 
-void unregister_session(struct session* session, struct system* sys) {
+void unregister_session(struct session* session, struct system* sys,
+    bool lock) {
+
     // Remove session from user's session list
     struct user* user = session->user;
     if (user == NULL) {
         // The session is not logged in.
         user = sys->users->head->data;
     }
-    struct node* session_n = get(session_node, user->sessions, &session->pid);
-    remove_node(user->sessions, session_n);
+
+    if (lock) {
+        pthread_mutex_lock(&user->sessions->mutex);
+    }
+
+    struct node* session_n = get(session_node, user->sessions, &session->pid,
+        false);
+    remove_node(user->sessions, session_n, false);
     
     // Remove user resources if all sessions have been logged out
     if (user->sessions->size == 0 && user->username != NULL) {
+        pthread_mutex_unlock(&user->sessions->mutex);
         unregister_user(user, sys);
+        pthread_mutex_lock(&user->sessions->mutex);
     }
 
     // Close FIFOs
@@ -254,6 +279,10 @@ void unregister_session(struct session* session, struct system* sys) {
     free(session->s2c_path);
 
     free(session);
+
+    if (lock) {
+        pthread_mutex_unlock(&user->sessions->mutex);
+    }
 }
 
 void unregister_terminated_sessions(struct system* sys) {
@@ -261,6 +290,9 @@ void unregister_terminated_sessions(struct system* sys) {
     while (curr_user != NULL) {
         // Iterate through all users
         struct user* user = curr_user->data;
+
+        pthread_mutex_lock(&user->sessions->mutex);
+
         struct node* curr_session = user->sessions->head;
         while (curr_session != NULL) {
             struct node* next_session = curr_session->next;
@@ -268,10 +300,13 @@ void unregister_terminated_sessions(struct system* sys) {
 
             if (kill(session->pid, 0) == -1 && errno == ESRCH) {
                 // If sending signal fails (client disconnects abnormally)
-                unregister_session(session, sys);  // Unregister session
+                unregister_session(session, sys, false);  // Unregister session
             }
             curr_session = next_session;
         }
+
+        pthread_mutex_unlock(&user->sessions->mutex);
+
         curr_user = curr_user->next;
     }
 }
@@ -286,7 +321,7 @@ void process_messages(const struct handler* HANDLERS,
     ssize_t n = read(session->c2s, buf, sizeof(buf) - 1);
     if (n == 0) {
         // Client fails to send any data
-        unregister_session(session, sys);
+        unregister_session(session, sys, true);
         return;
     }
     if (n < 0) {
@@ -295,7 +330,7 @@ void process_messages(const struct handler* HANDLERS,
             return;
         }
         perror("read c2s");
-        unregister_session(session, sys);
+        unregister_session(session, sys, true);
         return;
     }
     buf[n] = '\0';
@@ -324,7 +359,7 @@ void process_messages(const struct handler* HANDLERS,
                 // TODO: non-blocking
                 sleep(1);
                 free(ret_val);
-                unregister_session(session, sys);
+                unregister_session(session, sys, true);
                 return;
             }
 
@@ -405,6 +440,7 @@ void start(struct system* sys, int conn_fd) {
             } else {
                 // Handle new command
                 struct session* session = events[i].data.ptr;
+                // TODO: fix potential use-after-free for session
                 process_messages(HANDLERS, session, sys);
             }
         }
@@ -511,6 +547,7 @@ void create_canvas(char** args, struct session* session,
         return;
     }
 
+    pthread_mutex_lock(&sys->canvas_id_mutex);
     canvas_wrapper->id = sys->canvas_id;
     canvas_wrapper->width = width;
     canvas_wrapper->height = height;
@@ -520,10 +557,9 @@ void create_canvas(char** args, struct session* session,
     canvas_wrapper->placements = placements;
 
     (sys->canvas_id)++;
+    pthread_mutex_unlock(&sys->canvas_id_mutex);
 
-    int err = append(sys->canvases, canvas_wrapper);
-
-    if (err != 0) {
+    if (append(sys->canvases, canvas_wrapper, true) != 0) {
         animate_destroy_canvas(canvas);
         free(editors);
         free(placements);
@@ -547,10 +583,13 @@ void destroy_canvas(char** args, struct session* session,
         return;
     }
 
+    pthread_mutex_lock(&sys->canvases->mutex);
+
     struct node* canvas_node =
-        get(canvas_wrapper_node, sys->canvases, &canvas_id);
+        get(canvas_wrapper_node, sys->canvases, &canvas_id, false);
 
     if (canvas_node == NULL) {
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "-2\n");
         return;
     }
@@ -560,39 +599,37 @@ void destroy_canvas(char** args, struct session* session,
     if (!canvas_permission(canvas, session->user)) {
         // Assume everyone has access can delete the canvas.
         // No permission
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "-2\n");
         return;
     }
 
-    int active_usage = canvas->editor_id->size;
+    size_t active_usage = canvas->editor_id->size;
     if (canvas->owner_id != 0) active_usage++;
 
     if (active_usage > 1) {
         // Other users are still using
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "-2\n");
         return;
     }
 
-    struct linked_list* placements = canvas->placements;
-    struct node* curr_placement_node = placements->head;
+    // Destroy placements on the canvas
+    foreach(canvas->placements, free_placement, true);
+    free_list(canvas->placements);
 
-    while (curr_placement_node != NULL) {
-        // traverse all placements on the canvas
-        struct placement_wrapper* curr_placement = curr_placement_node->data;
-        // delegate to libanimate
-        animate_destroy_placement(curr_placement->obj);
-        curr_placement_node = curr_placement_node->next;
-        free(curr_placement);
-    }
-    // delegate to libanimate
-    animate_destroy_canvas(canvas->obj);
-
-    remove_node(sys->canvases, canvas_node);
-
-    free_list(placements);
-    foreach(canvas->editor_id, free_id_wrapper);
+    // Destroy the editor list
+    foreach(canvas->editor_id, free_id_wrapper, true);
     free_list(canvas->editor_id);
+
+    // Destroy the canvas object and wrapper and remove from the list
+    animate_destroy_canvas(canvas->obj);
+    remove_node(sys->canvases, canvas_node, false);
     free(canvas);
+
+    // Unlock the mutex
+    pthread_mutex_unlock(&sys->canvases->mutex);
+
     asprintf(ret_val, "0\n");
 }
 
@@ -617,14 +654,15 @@ void create_sprite(char** args, struct session* session,
         return;
     }
 
+    pthread_mutex_lock(&sys->sprite_id_mutex);
     sprite_wrapper->id = sys->sprite_id;
     sprite_wrapper->owner_id = session->user->id;
     sprite_wrapper->obj = sprite;
 
     (sys->sprite_id)++;
-    int err = append(sys->sprites, sprite_wrapper);
+    pthread_mutex_unlock(&sys->sprite_id_mutex);
 
-    if (err != 0) {
+    if (append(sys->sprites, sprite_wrapper, true) != 0) {
         animate_destroy_sprite(sprite);
         free(sprite_wrapper);
         asprintf(ret_val, "-3\n");
@@ -668,14 +706,15 @@ void create_rectangle(char** args, struct session* session,
         return;
     }
 
+    pthread_mutex_lock(&sys->sprite_id_mutex);
     sprite_wrapper->id = sys->sprite_id;
     sprite_wrapper->owner_id = session->user->id;
     sprite_wrapper->obj = sprite;
 
     (sys->sprite_id)++;
-    int err = append(sys->sprites, sprite_wrapper);
+    pthread_mutex_unlock(&sys->sprite_id_mutex);
 
-    if (err != 0) {
+    if (append(sys->sprites, sprite_wrapper, true) != 0) {
         animate_destroy_sprite(sprite);
         free(sprite_wrapper);
         asprintf(ret_val, "-3\n");
@@ -716,14 +755,15 @@ void create_circle(char** args, struct session* session,
         return;
     }
 
+    pthread_mutex_lock(&sys->sprite_id_mutex);
     sprite_wrapper->id = sys->sprite_id;
     sprite_wrapper->owner_id = session->user->id;
     sprite_wrapper->obj = sprite;
 
     (sys->sprite_id)++;
-    int err = append(sys->sprites, sprite_wrapper);
+    pthread_mutex_unlock(&sys->sprite_id_mutex);
 
-    if (err != 0) {
+    if (append(sys->sprites, sprite_wrapper, true) != 0) {
         animate_destroy_sprite(sprite);
         free(sprite_wrapper);
         asprintf(ret_val, "-3\n");
@@ -747,10 +787,13 @@ void destroy_sprite(char** args, struct session* session,
         return;
     }
 
+    pthread_mutex_lock(&sys->sprites->mutex);
+
     struct node* sprite_node =
-        get(sprite_wrapper_node, sys->sprites, &sprite_id);
+        get(sprite_wrapper_node, sys->sprites, &sprite_id, false);
 
     if (sprite_node == NULL) {
+        pthread_mutex_unlock(&sys->sprites->mutex);
         asprintf(ret_val, "-2\n");
         return;
     }
@@ -759,18 +802,22 @@ void destroy_sprite(char** args, struct session* session,
 
     if (!sprite_permission(sprite_wrapper, session->user)) {
         // No permission
+        pthread_mutex_unlock(&sys->sprites->mutex);
         asprintf(ret_val, "-2\n");
         return;
     }
 
     if (animate_destroy_sprite(sprite_wrapper->obj)) {
         // error
+        pthread_mutex_unlock(&sys->sprites->mutex);
         asprintf(ret_val, "0 1\n");
         return;
     }
     // success
-    remove_node(sys->sprites, sprite_node);
+    remove_node(sys->sprites, sprite_node, false);
     free(sprite_wrapper);
+
+    pthread_mutex_unlock(&sys->sprites->mutex);
     asprintf(ret_val, "0 0\n");
 }
 
@@ -792,12 +839,17 @@ void place_sprite(char** args, struct session* session,
         return;
     }
 
+    pthread_mutex_lock(&sys->canvases->mutex);
+    pthread_mutex_lock(&sys->sprites->mutex);
+
     struct node* canvas_node =
-        get(canvas_wrapper_node, sys->canvases, &canvas_id);
+        get(canvas_wrapper_node, sys->canvases, &canvas_id, false);
     struct node* sprite_node =
-        get(sprite_wrapper_node, sys->sprites, &sprite_id);
+        get(sprite_wrapper_node, sys->sprites, &sprite_id, false);
 
     if (canvas_node == NULL || sprite_node == NULL) {
+        pthread_mutex_unlock(&sys->sprites->mutex);
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "-2\n");
         return;
     }
@@ -808,6 +860,8 @@ void place_sprite(char** args, struct session* session,
     if (!canvas_permission(canvas, session->user) ||
         !sprite_permission(sprite, session->user)) {
         // No permission
+        pthread_mutex_unlock(&sys->sprites->mutex);
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "-2\n");
         return;
     }
@@ -816,6 +870,8 @@ void place_sprite(char** args, struct session* session,
         canvas->obj, sprite->obj, x, y);
 
     if (placement == NULL) {
+        pthread_mutex_unlock(&sys->sprites->mutex);
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "0 0\n");  // Invalid handle
         return;
     }
@@ -824,9 +880,13 @@ void place_sprite(char** args, struct session* session,
         malloc(sizeof(struct placement_wrapper));
 
     if (placement_wrapper == NULL) {
+        pthread_mutex_unlock(&sys->sprites->mutex);
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "-3\n");
         return;
     }
+
+    pthread_mutex_lock(&sys->placement_id_mutex);
 
     placement_wrapper->id = sys->placement_id;
     placement_wrapper->owner_id = session->user->id;
@@ -836,15 +896,19 @@ void place_sprite(char** args, struct session* session,
 
     (sys->placement_id)++;
 
-    int err = append(canvas->placements, placement_wrapper);
+    pthread_mutex_unlock(&sys->placement_id_mutex);
 
-    if (err != 0) {
+    if (append(canvas->placements, placement_wrapper, true) != 0) {
+        pthread_mutex_unlock(&sys->sprites->mutex);
+        pthread_mutex_unlock(&sys->canvases->mutex);
         animate_destroy_placement(placement);
         free(placement_wrapper);
         asprintf(ret_val, "-3\n");
         return;
     }
 
+    pthread_mutex_unlock(&sys->sprites->mutex);
+    pthread_mutex_unlock(&sys->canvases->mutex);
     asprintf(ret_val, "0 %llu\n", (unsigned long long) placement_wrapper->id);
 }
 
@@ -860,9 +924,13 @@ void placement_up(char** args, struct session* session,
         return;
     }
 
-    struct node* placement_node = get_placement(sys->canvases, &placement_id);
+    pthread_mutex_lock(&sys->canvases->mutex);
+
+    struct node* placement_node =
+        get_placement(sys->canvases, &placement_id, false);
 
     if (placement_node == NULL) {
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "-2\n");
         return;
     }
@@ -871,11 +939,13 @@ void placement_up(char** args, struct session* session,
 
     if (!placement_permission(placement, session->user)) {
         // No permission
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "-2\n");
         return;
     }
 
     animate_placement_up(placement->obj);
+    pthread_mutex_unlock(&sys->canvases->mutex);
     asprintf(ret_val, "0\n");
 }
 
@@ -891,9 +961,13 @@ void placement_down(char** args, struct session* session,
         return;
     }
 
-    struct node* placement_node = get_placement(sys->canvases, &placement_id);
+    pthread_mutex_lock(&sys->canvases->mutex);
+
+    struct node* placement_node =
+        get_placement(sys->canvases, &placement_id, false);
 
     if (placement_node == NULL) {
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "-2\n");
         return;
     }
@@ -902,11 +976,13 @@ void placement_down(char** args, struct session* session,
 
     if (!placement_permission(placement, session->user)) {
         // No permission
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "-2\n");
         return;
     }
 
     animate_placement_down(placement->obj);
+    pthread_mutex_unlock(&sys->canvases->mutex);
     asprintf(ret_val, "0\n");
 }
 
@@ -922,9 +998,13 @@ void placement_top(char** args, struct session* session,
         return;
     }
 
-    struct node* placement_node = get_placement(sys->canvases, &placement_id);
+    pthread_mutex_lock(&sys->canvases->mutex);
+
+    struct node* placement_node =
+        get_placement(sys->canvases, &placement_id, false);
 
     if (placement_node == NULL) {
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "-2\n");
         return;
     }
@@ -933,11 +1013,13 @@ void placement_top(char** args, struct session* session,
 
     if (!placement_permission(placement, session->user)) {
         // No permission
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "-2\n");
         return;
     }
 
     animate_placement_top(placement->obj);
+    pthread_mutex_unlock(&sys->canvases->mutex);
     asprintf(ret_val, "0\n");
 }
 
@@ -953,9 +1035,13 @@ void placement_bottom(char** args, struct session* session,
         return;
     }
 
-    struct node* placement_node = get_placement(sys->canvases, &placement_id);
+    pthread_mutex_lock(&sys->canvases->mutex);
+
+    struct node* placement_node =
+        get_placement(sys->canvases, &placement_id, false);
 
     if (placement_node == NULL) {
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "-2\n");
         return;
     }
@@ -964,11 +1050,13 @@ void placement_bottom(char** args, struct session* session,
 
     if (!placement_permission(placement, session->user)) {
         // No permission
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "-2\n");
         return;
     }
 
     animate_placement_bottom(placement->obj);
+    pthread_mutex_unlock(&sys->canvases->mutex);
     asprintf(ret_val, "0\n");
 }
 
@@ -984,9 +1072,13 @@ void destroy_placement(char** args, struct session* session,
         return;
     }
 
-    struct node* placement_node = get_placement(sys->canvases, &placement_id);
+    pthread_mutex_lock(&sys->canvases->mutex);
+
+    struct node* placement_node =
+        get_placement(sys->canvases, &placement_id, false);
 
     if (placement_node == NULL) {
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "-2\n");
         return;
     }
@@ -995,14 +1087,17 @@ void destroy_placement(char** args, struct session* session,
 
     if (!placement_permission(placement, session->user)) {
         // No permission
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "-2\n");
         return;
     }
 
     // delegate to libanimate
     animate_destroy_placement(placement->obj);
-    remove_node(placement->canvas->placements, placement_node);
+    remove_node(placement->canvas->placements, placement_node, true);
     free(placement);
+
+    pthread_mutex_unlock(&sys->canvases->mutex);
 
     asprintf(ret_val, "0\n");
 }
@@ -1027,9 +1122,13 @@ void set_animation_params(char** args, struct session* session,
         return;
     }
 
-    struct node* placement_node = get_placement(sys->canvases, &placement_id);
+    pthread_mutex_lock(&sys->canvases->mutex);
+
+    struct node* placement_node =
+        get_placement(sys->canvases, &placement_id, false);
 
     if (placement_node == NULL) {
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "-2\n");
         return;
     }
@@ -1038,12 +1137,14 @@ void set_animation_params(char** args, struct session* session,
 
     if (!placement_permission(placement, session->user)) {
         // No permission
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "-2\n");
         return;
     }
 
     // delegate to libanimate
     animate_set_animation_params(placement->obj, vx, vy, ax, ay);
+    pthread_mutex_unlock(&sys->canvases->mutex);
 
     asprintf(ret_val, "0\n");
 }
@@ -1057,11 +1158,13 @@ void login(char** args, struct session* session,
     }
     // Get the current session from the not logged-in session list
     struct user* not_logged_in = sys->users->head->data;
+    pthread_mutex_lock(&not_logged_in->sessions->mutex);
     struct node* session_n =
-        get(session_node, not_logged_in->sessions, &session->pid);
+        get(session_node, not_logged_in->sessions, &session->pid, false);
 
     if (session_n == NULL) {
         // Already logged in
+        pthread_mutex_unlock(&not_logged_in->sessions->mutex);
         asprintf(ret_val, "-1\n");
         return;
     }
@@ -1079,20 +1182,23 @@ void login(char** args, struct session* session,
             // Check balance
             if (user->balance <= 0) {
                 // Insufficient balance
+                pthread_mutex_unlock(&not_logged_in->sessions->mutex);
                 asprintf(ret_val, "Reject BALANCE\n");
                 return;
             }
             // Sufficient balance
             // Move the session node to the current user
-            remove_node_no_free(not_logged_in->sessions, session_n);
+            remove_node_no_free(not_logged_in->sessions, session_n, false);
             session->user = user;
-            append_node(user->sessions, session_n);
+            append_node(user->sessions, session_n, true);
+            pthread_mutex_unlock(&not_logged_in->sessions->mutex);
             asprintf(ret_val, "%lld\n", (long long) user->balance);
             return;
         }
         curr_user = curr_user->next;
     }
     // User not found
+    pthread_mutex_unlock(&not_logged_in->sessions->mutex);
     asprintf(ret_val, "Reject UNAUTHORISED\n");
 }
 
@@ -1100,7 +1206,7 @@ void disconnect(char** args, struct session* session,
     struct system* sys, char** ret_val) {
 
     (void) args;
-    unregister_session(session, sys);
+    unregister_session(session, sys, true);
     asprintf(ret_val, "0\n");
 }
 
@@ -1124,10 +1230,13 @@ void generate(char** args, struct session* session,
         return;
     }
 
+    pthread_mutex_lock(&sys->canvases->mutex);
+
     struct node* canvas_node =
-        get(canvas_wrapper_node, sys->canvases, &canvas_id);
+        get(canvas_wrapper_node, sys->canvases, &canvas_id, false);
 
     if (canvas_node == NULL) {
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "-2\n");
         return;
     }
@@ -1136,14 +1245,17 @@ void generate(char** args, struct session* session,
 
     if (!canvas_permission(canvas, session->user)) {
         // No permission
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "-2\n");
         return;
     }
+
 
     // Construct dat file name
     char *dat = malloc(strlen(filename) + 5);
     if (dat == NULL) {
         // Fail to malloc
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "-3\n");
         return;
     }
@@ -1154,6 +1266,7 @@ void generate(char** args, struct session* session,
     FILE* dat_file = fopen(dat, "wb");
     if (dat_file == NULL) {
         // Fail to open dat file
+        pthread_mutex_unlock(&sys->canvases->mutex);
         free(dat);
         asprintf(ret_val, "0 -1\n");
         return;
@@ -1166,6 +1279,7 @@ void generate(char** args, struct session* session,
         void* frame_bytes = malloc(frame_size);
 
         if (frame_bytes == NULL) {
+            pthread_mutex_unlock(&sys->canvases->mutex);
             fclose(dat_file);
             free(dat);
             asprintf(ret_val, "-3\n");
@@ -1179,6 +1293,7 @@ void generate(char** args, struct session* session,
         free(frame_bytes);
 
         if (bytes_written != frame_size) {
+            pthread_mutex_unlock(&sys->canvases->mutex);
             fclose(dat_file);
             free(dat);
             asprintf(ret_val, "0 -1\n");
@@ -1186,6 +1301,7 @@ void generate(char** args, struct session* session,
         }
     }
     fclose(dat_file);
+    pthread_mutex_unlock(&sys->canvases->mutex);
 
     pid_t pid = fork();
     if (pid == 0) {
@@ -1243,7 +1359,6 @@ void generate(char** args, struct session* session,
         strcpy(mp4, filename);
         strcat(mp4, ".mp4");
 
-        // TODO: execute ffmpeg
         char *argv[] = {
             "ffmpeg",
             "-f",
@@ -1295,10 +1410,13 @@ void share_canvas(char** args, struct session* session,
         return;
     }
 
+    pthread_mutex_lock(&sys->canvases->mutex);
+
     struct node* canvas_node =
-        get(canvas_wrapper_node, sys->canvases, &canvas_id);
+        get(canvas_wrapper_node, sys->canvases, &canvas_id, false);
 
     if (canvas_node == NULL) {
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "-2\n");
         return;
     }
@@ -1310,6 +1428,7 @@ void share_canvas(char** args, struct session* session,
 
         if (strcmp(session->user->username, args[2]) == 0) {
             // Adding him/herself as a collaborator
+            pthread_mutex_unlock(&sys->canvases->mutex);
             asprintf(ret_val, "0\n");
             return;
         }
@@ -1319,16 +1438,22 @@ void share_canvas(char** args, struct session* session,
         while (curr != NULL) {
             // Find the other user
             struct user* curr_user = curr->data;
+            pthread_mutex_lock(&curr_user->sessions->mutex);
+
             if (curr_user->username == NULL) {
                 // Not-logged-in user
+                pthread_mutex_unlock(&curr_user->sessions->mutex);
                 curr = curr->next;
                 continue;
             }
             if (strcmp(curr_user->username, args[2]) == 0) {
                 // User found
-                if (get(id_wrapper_node, canvas->editor_id, &curr_user->id)
-                    != NULL) {
+                if (get(id_wrapper_node, canvas->editor_id, &curr_user->id,
+                    true) != NULL) {
+
                     // The user is already an editor
+                    pthread_mutex_unlock(&curr_user->sessions->mutex);
+                    pthread_mutex_unlock(&sys->canvases->mutex);
                     asprintf(ret_val, "0\n");
                     return;
                 }
@@ -1337,41 +1462,54 @@ void share_canvas(char** args, struct session* session,
                 struct id_wrapper* id_wrapper =
                     malloc(sizeof(struct id_wrapper));
                 if (id_wrapper == NULL) {
+                    pthread_mutex_unlock(&curr_user->sessions->mutex);
+                    pthread_mutex_unlock(&sys->canvases->mutex);
                     asprintf(ret_val, "-3\n");
                     return;
                 }
 
                 // Add into the editor list
                 id_wrapper->id = curr_user->id;
-                if (append(canvas->editor_id, id_wrapper) != 0) {
+                if (append(canvas->editor_id, id_wrapper, true) != 0) {
+                    pthread_mutex_unlock(&curr_user->sessions->mutex);
+                    pthread_mutex_unlock(&sys->canvases->mutex);
                     free(id_wrapper);
                     asprintf(ret_val, "-3\n");
                     return;
                 }
+                pthread_mutex_unlock(&curr_user->sessions->mutex);
+                pthread_mutex_unlock(&sys->canvases->mutex);
                 asprintf(ret_val, "0\n");
                 return;
             }
+            pthread_mutex_unlock(&curr_user->sessions->mutex);
             curr = curr->next;
         }
         // The username is not found
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "-2\n");
         return;
     }
     // Not owner
-    if (get(id_wrapper_node, canvas->editor_id, &(session->user->id)) == NULL) {
+    if (get(id_wrapper_node, canvas->editor_id, &session->user->id, true)
+        == NULL) {
+
         // New collaborator
 
         // Check if the provided creator username is correct
         struct node* creator_node =
-            get(user_node, sys->users, &(canvas->owner_id));
+            get(user_node, sys->users, &canvas->owner_id, false);
         if (creator_node == NULL) {
             // Creator has disconnected/cannot be found
+            pthread_mutex_unlock(&sys->canvases->mutex);
             asprintf(ret_val, "-2\n");
             return;
         }
+
         struct user* creator = creator_node->data;
         if (strcmp(creator->username, args[2]) != 0) {
             // Username is not the creator
+            pthread_mutex_unlock(&sys->canvases->mutex);
             asprintf(ret_val, "-2\n");
             return;
         }
@@ -1379,20 +1517,24 @@ void share_canvas(char** args, struct session* session,
         // Add new collaborator
         struct id_wrapper* id_wrapper = malloc(sizeof(struct id_wrapper));
         if (id_wrapper == NULL) {
+            pthread_mutex_unlock(&sys->canvases->mutex);
             asprintf(ret_val, "-3\n");
             return;
         }
 
         id_wrapper->id = session->user->id;
-        if (append(canvas->editor_id, id_wrapper) != 0) {
+        if (append(canvas->editor_id, id_wrapper, true) != 0) {
+            pthread_mutex_unlock(&sys->canvases->mutex);
             free(id_wrapper);
             asprintf(ret_val, "-3\n");
             return;
         }
+        pthread_mutex_unlock(&sys->canvases->mutex);
         asprintf(ret_val, "0\n");
         return;
     }
     // Already a collaborator
+    pthread_mutex_unlock(&sys->canvases->mutex);
     asprintf(ret_val, "0\n");
 }
 

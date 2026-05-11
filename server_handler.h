@@ -14,7 +14,8 @@ struct handler {
 
 // Client management
 void register_session(struct system* sys, int conn_fd);
-void unregister_session(struct session* session, struct system* sys);
+void unregister_user(struct user* user, struct system* sys);
+void unregister_session(struct session* session, struct system* sys, bool lock);
 void unregister_terminated_sessions(struct system* sys);
 void process_messages(const struct handler* HANDLERS,
     struct session* session, struct system* sys);

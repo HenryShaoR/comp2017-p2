@@ -2,6 +2,7 @@
 
 #include "server_shutdown.h"
 
+#include <pthread.h>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -24,7 +25,7 @@ void free_session(struct node* session_node) {
 void free_user(struct node* user_node) {
     struct user* user = user_node->data;
     free(user->username);
-    foreach(user->sessions, free_session);
+    foreach(user->sessions, free_session, true);
     free_list(user->sessions);
     free(user);
 }
@@ -43,10 +44,10 @@ void free_canvases(struct node* canvas_node) {
     struct canvas_wrapper* canvas = canvas_node->data;
     struct linked_list* placements = canvas->placements;
 
-    foreach(placements, free_placement);
+    foreach(placements, free_placement, true);
     free_list(placements);
 
-    foreach(canvas->editor_id, free_id_wrapper);
+    foreach(canvas->editor_id, free_id_wrapper, true);
     free_list(canvas->editor_id);
 
     animate_destroy_canvas(canvas->obj);
@@ -64,13 +65,17 @@ void shutdown(struct system* sys) {
         return;
     }
     // Clean up data storage and system
-    foreach(sys->users, free_user);
-    foreach(sys->canvases, free_canvases);
-    foreach(sys->sprites, free_sprites);
+    foreach(sys->users, free_user, true);
+    foreach(sys->canvases, free_canvases, true);
+    foreach(sys->sprites, free_sprites, true);
 
     free_list(sys->users);
     free_list(sys->canvases);
     free_list(sys->sprites);
+
+    pthread_mutex_destroy(&sys->canvas_id_mutex);
+    pthread_mutex_destroy(&sys->sprite_id_mutex);
+    pthread_mutex_destroy(&sys->placement_id_mutex);
 
     if (sys->epoll_fd != -1) {
         close(sys->epoll_fd);

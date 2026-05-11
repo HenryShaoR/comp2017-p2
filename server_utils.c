@@ -1,6 +1,7 @@
 #include "server_utils.h"
 
 #include <errno.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
@@ -19,16 +20,22 @@ struct linked_list* new_list() {
     list->head = NULL;
     list->tail = NULL;
     list->size = 0;
+    pthread_mutex_init(&list->mutex, NULL);
     return list;
 }
 
 int insert_node(struct linked_list* list, struct node* after,
-    struct node* new_node) {
+    struct node* new_node, bool lock) {
+
     if (new_node == NULL) {
         return -3;
     }
 
     new_node->prev = after;
+
+    if (lock) {
+        pthread_mutex_lock(&list->mutex);
+    }
 
     if (after) {
         new_node->next = after->next;
@@ -45,30 +52,53 @@ int insert_node(struct linked_list* list, struct node* after,
     }
 
     (list->size)++;
+
+    if (lock) {
+        pthread_mutex_unlock(&list->mutex);
+    }
     return 0;
 }
 
-int insert(struct linked_list* list, struct node* after, void* new_data) {
+int insert(struct linked_list* list, struct node* after, void* new_data,
+    bool lock) {
     struct node* new_node = malloc(sizeof(struct node));
     if (!new_node) {
         return -3;
     }
 
     new_node->data = new_data;
-    return insert_node(list, after, new_node);
+    return insert_node(list, after, new_node, lock);
 }
 
-int append_node(struct linked_list* list, struct node* new_node) {
-    return insert_node(list, list->tail, new_node);
+int append_node(struct linked_list* list, struct node* new_node, bool lock) {
+    if (lock) {
+        pthread_mutex_lock(&list->mutex);
+    }
+    int ret_val = insert_node(list, list->tail, new_node, false);
+    if (lock) {
+        pthread_mutex_unlock(&list->mutex);
+    }
+    return ret_val;
 }
 
-int append(struct linked_list* list, void* new_data) {
-    return insert(list, list->tail, new_data);
+int append(struct linked_list* list, void* new_data, bool lock) {
+    if (lock) {
+        pthread_mutex_lock(&list->mutex);
+    }
+    int ret_val = insert(list, list->tail, new_data, false);
+    if (lock) {
+        pthread_mutex_unlock(&list->mutex);
+    }
+    return ret_val;
 }
 
-void remove_node(struct linked_list* list, struct node* node) {
+void remove_node(struct linked_list* list, struct node* node, bool lock) {
     if (list == NULL || node == NULL) {
         return;
+    }
+
+    if (lock) {
+        pthread_mutex_lock(&list->mutex);
     }
 
     if (node->prev != NULL) {
@@ -85,11 +115,19 @@ void remove_node(struct linked_list* list, struct node* node) {
 
     (list->size)--;
     free(node);
+
+    if (lock) {
+        pthread_mutex_unlock(&list->mutex);
+    }
 }
 
-void remove_node_no_free(struct linked_list* list, struct node* node) {
+void remove_node_no_free(struct linked_list* list, struct node* node, bool lock) {
     if (list == NULL || node == NULL) {
         return;
+    }
+
+    if (lock) {
+        pthread_mutex_lock(&list->mutex);
     }
 
     if (node->prev != NULL) {
@@ -108,49 +146,121 @@ void remove_node_no_free(struct linked_list* list, struct node* node) {
     node->prev = NULL;
     node->next = NULL;
     (list->size)--;
+
+    if (lock) {
+        pthread_mutex_unlock(&list->mutex);
+    }
 }
 
-struct node* get(const cmp fn, const struct linked_list* list, const void* id) {
+struct node* get(const cmp fn, struct linked_list* list, const void* id,
+    bool lock) {
+
     if (list == NULL) {
         return NULL;
+    }
+
+    if (lock) {
+        pthread_mutex_lock(&list->mutex);
     }
 
     struct node* curr = list->head;
     while (curr != NULL) {
         if (fn(curr->data, id)) {
+            if (lock) {
+                pthread_mutex_unlock(&list->mutex);
+            }
             return curr;
         }
         curr = curr->next;
     }
-    return NULL;
 
+    if (lock) {
+        pthread_mutex_unlock(&list->mutex);
+    }
+    return NULL;
 }
 
-struct node* get_placement(const struct linked_list* canvases,
-    const size_t* id) {
+struct node* get_placement(struct linked_list* canvases, const size_t* id,
+    bool lock) {
 
     if (canvases == NULL) {
         return NULL;
+    }
+
+    if (lock) {
+        pthread_mutex_lock(&canvases->mutex);
     }
 
     struct node* curr = canvases->head;
     while (curr != NULL) {
         struct canvas_wrapper* canvas = curr->data;
         struct node* placement =
-            get(placement_wrapper_node, canvas->placements, id);
+            get(placement_wrapper_node, canvas->placements, id, true);
 
         if (placement != NULL) {
+            if (lock) {
+                pthread_mutex_unlock(&canvases->mutex);
+            }
             return placement;
         }
         curr = curr->next;
+    }
+
+    if (lock) {
+        pthread_mutex_unlock(&canvases->mutex);
     }
     return NULL;
 
 }
 
-void foreach(const struct linked_list* list, const op fn) {
+struct node* get_session(struct system* sys, const pid_t* pid) {
+    if (sys == NULL) {
+        return NULL;
+    }
+
+    struct node* curr = sys->users->head;
+    while (curr != NULL) {
+        struct user* user = curr->data;
+        pthread_mutex_lock(&user->sessions->mutex);
+        struct node* session =
+            get(session_node, user->sessions, pid, false);
+
+        if (session != NULL) {
+            // Leave the sessions locked
+            return session;
+        }
+        pthread_mutex_unlock(&user->sessions->mutex);
+        curr = curr->next;
+    }
+    return NULL;
+}
+
+struct session* find_session_by_pid(struct system* sys, pid_t pid) {
+    if (sys == NULL) {
+        return NULL;
+    }
+
+    struct node* curr = sys->users->head;
+    while (curr != NULL) {
+        struct user* user = curr->data;
+        struct node* found =
+            get(session_node, user->sessions, &pid, true);
+
+        if (found != NULL) {
+            return found->data;
+        }
+        curr = curr->next;
+    }
+    return NULL;
+}
+
+void foreach(struct linked_list* list, const operation fn, bool lock) {
     if (list == NULL) {
         return;
+    }
+
+    if (lock) {
+        pthread_mutex_lock(&list->mutex);
     }
 
     struct node* curr = list->head;
@@ -159,9 +269,15 @@ void foreach(const struct linked_list* list, const op fn) {
         fn(curr);
         curr = next;
     }
+
+    if (lock) {
+        pthread_mutex_unlock(&list->mutex);
+    }
 }
 
 void free_list(struct linked_list* list) {
+    // Prerequisite: all threads must be joint before calling this function
+    //               or the list must not be used by another thread
     if (list == NULL) {
         return;
     }
@@ -169,10 +285,11 @@ void free_list(struct linked_list* list) {
     struct node* curr = list->head;
     while (curr != NULL) {
         struct node* next = curr->next;
-        remove_node(list, curr);
+        remove_node(list, curr, false);
         curr = next;
     }
 
+    pthread_mutex_destroy(&list->mutex);
     free(list);
 }
 
