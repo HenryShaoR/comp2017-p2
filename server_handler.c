@@ -4,7 +4,6 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
-#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1251,114 +1250,89 @@ void generate(char** args, struct session* session,
         return;
     }
 
-
-    // Construct dat file name
-    char *dat = malloc(strlen(filename) + 5);
-    if (dat == NULL) {
+    // Construct file names and copy frame rate
+    char* dat = malloc(strlen(filename) + 5);
+    char* log = malloc(strlen(filename) + 5);
+    char* mp4 = malloc(strlen(filename) + 5);
+    char* rate_str = malloc(strlen(args[5]) + 1);
+    if (dat == NULL || log == NULL || mp4 == NULL || rate_str == NULL) {
         // Fail to malloc
         pthread_mutex_unlock(&sys->canvases->mutex);
+        free(dat);
+        free(log);
+        free(mp4);
+        free(rate_str);
         asprintf(ret_val, "-3\n");
         return;
     }
     strcpy(dat, filename);
+    strcpy(log, filename);
+    strcpy(mp4, filename);
     strcat(dat, ".dat");
+    strcat(log, ".log");
+    strcat(mp4, ".mp4");
+    strcpy(rate_str, args[5]);
 
-    // Open dat file
-    FILE* dat_file = fopen(dat, "wb");
-    if (dat_file == NULL) {
-        // Fail to open dat file
-        pthread_mutex_unlock(&sys->canvases->mutex);
+    // Construct frame buffer and resolution string
+    size_t frame_size = animate_frame_size_bytes(canvas->obj);
+    void* frame_bytes = malloc(frame_size);
+
+    char* resolution;
+    asprintf(&resolution, "%llux%llu", (unsigned long long)
+        canvas->width, (unsigned long long) canvas->height);
+    if (frame_bytes == NULL || resolution == NULL) {
+        free(frame_bytes);
+        free(resolution);
         free(dat);
-        asprintf(ret_val, "0 -1\n");
+        free(log);
+        free(mp4);
+        free(rate_str);
+        asprintf(ret_val, "-3\n");
         return;
     }
 
-    // Store bytes
-    size_t frame_size = animate_frame_size_bytes(canvas->obj);
-    for (size_t i = start * rate; i < (end + 1) * rate; i++) {
-        // Generate frame
-        void* frame_bytes = malloc(frame_size);
-
-        if (frame_bytes == NULL) {
-            pthread_mutex_unlock(&sys->canvases->mutex);
-            fclose(dat_file);
-            free(dat);
-            asprintf(ret_val, "-3\n");
-            return;
-        }
-
-        animate_generate_frame(canvas->obj, i, rate, frame_bytes);
-        size_t bytes_written =
-            fwrite(frame_bytes, 1, frame_size, dat_file);
-
-        free(frame_bytes);
-
-        if (bytes_written != frame_size) {
-            pthread_mutex_unlock(&sys->canvases->mutex);
-            fclose(dat_file);
-            free(dat);
-            asprintf(ret_val, "0 -1\n");
-            return;
-        }
-    }
-    fclose(dat_file);
-    pthread_mutex_unlock(&sys->canvases->mutex);
+    // Complete disk writing in the child process
 
     pid_t pid = fork();
     if (pid == 0) {
         // Child
-        // Construct log file name
-        char *log = malloc(strlen(filename) + 5);
-        if (log == NULL) {
-            free(dat);
-            asprintf(ret_val, "-3\n");
-            return;
+
+        // Open dat file
+        int dat_fd = open(dat, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (dat_fd < 0) {
+            // Fail to open dat file
+            _exit(1);
         }
-        strcpy(log, filename);
-        strcat(log, ".log");
+
+        // Store bytes
+        for (size_t i = start * rate; i < (end + 1) * rate; i++) {
+            // Generate frame
+            memset(frame_bytes, 0, frame_size);
+            animate_generate_frame(canvas->obj, i, rate, frame_bytes);
+            size_t bytes_written = write(dat_fd, frame_bytes, frame_size);
+
+            if (bytes_written != frame_size) {
+                close(dat_fd);
+                _exit(1);
+            }
+        }
+        close(dat_fd);
 
         // Open log file
         int log_fd = open(log, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        free(log);
 
         if (log_fd < 0) {
-            free(dat);
-            asprintf(ret_val, "0 0 -1\n");
-            return;
+            _exit(2);
         }
 
         // Set stdout and stderr to the log file
-        if (dup2(log_fd, STDOUT_FILENO) < 0) {
-            free(dat);
-            asprintf(ret_val, "0 0 -1\n");
-            return;
-        }
-        if (dup2(log_fd, STDERR_FILENO) < 0) {
-            free(dat);
-            asprintf(ret_val, "0 0 -1\n");
-            return;
+        if (dup2(log_fd, STDOUT_FILENO) < 0 ||
+            dup2(log_fd, STDERR_FILENO) < 0) {
+
+            close(log_fd);
+            _exit(2);
         }
         close(log_fd);
-
-        // Construct resolution string
-        char* resolution;
-        asprintf(&resolution, "%llux%llu", (unsigned long long)
-            canvas->width, (unsigned long long) canvas->height);
-        if (resolution == NULL) {
-            free(dat);
-            asprintf(ret_val, "-3\n");
-            return;
-        }
-
-        // Construct mp4 file name
-        char *mp4 = malloc(strlen(filename) + 5);
-        if (mp4 == NULL) {
-            free(dat);
-            asprintf(ret_val, "-3\n");
-            return;
-        }
-        strcpy(mp4, filename);
-        strcat(mp4, ".mp4");
 
         char *argv[] = {
             "ffmpeg",
@@ -1369,7 +1343,7 @@ void generate(char** args, struct session* session,
             "-s",
             resolution,
             "-framerate",
-            args[5],
+            rate_str,
             "-i",
             dat,
             "-c:v",
@@ -1383,20 +1357,41 @@ void generate(char** args, struct session* session,
         execvp("ffmpeg", argv);
 
         // ffmpeg error
-        free(dat);
-        free(mp4);
-        free(resolution);
-        asprintf(ret_val, "0 0 -1\n");
-        return;
+        _exit(3);
     }
+    // Free resources and unlock mutex immediately
     free(dat);
+    free(log);
+    free(mp4);
+    free(frame_bytes);
+    free(resolution);
+    free(rate_str);
+    pthread_mutex_unlock(&sys->canvases->mutex);
     if (pid < 0) {
         asprintf(ret_val, "-3\n");
         return;
     }
     // Parent
-    waitpid(pid, NULL, 0);
-    asprintf(ret_val, "0 0 0\n");
+    int status = 0;
+    waitpid(pid, &status, 0);
+    if (WIFEXITED(status)) {
+        switch (WEXITSTATUS(status)) {
+            case 0:
+                asprintf(ret_val, "0 0 0\n");
+                break;
+            case 1:
+                asprintf(ret_val, "0 -1\n");
+                break;
+            case 2:
+                asprintf(ret_val, "0 0 -1\n");
+                break;
+            default:
+                asprintf(ret_val, "-3\n");
+                break;
+        }
+        return;
+    }
+    asprintf(ret_val, "-3\n");
 }
 
 void share_canvas(char** args, struct session* session,

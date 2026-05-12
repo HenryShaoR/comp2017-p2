@@ -1,5 +1,3 @@
-// #include <pthread.h>
-
 #include "server_shutdown.h"
 
 #include <pthread.h>
