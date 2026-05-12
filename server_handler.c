@@ -1357,7 +1357,7 @@ void generate(char** args, struct session* session,
         execvp("ffmpeg", argv);
 
         // ffmpeg error
-        _exit(3);
+        _exit(2);
     }
     // Free resources and unlock mutex immediately
     free(dat);
