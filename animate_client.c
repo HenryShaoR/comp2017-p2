@@ -1,6 +1,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -97,7 +98,8 @@ int main(int argc, char** argv, char** envp) {
     };
 
     int status = 0;
-    int logging_in = 0;
+    bool logging_in = false;
+    bool logged_in = false;
     char username[33] = {0};
 
     fd_set read_fds;
@@ -120,7 +122,7 @@ int main(int argc, char** argv, char** envp) {
             break;
         }
 
-        // Send
+        // Stdin
         if (FD_ISSET(STDIN_FILENO, &read_fds)) {
             char *line = NULL;
             size_t len = 0;
@@ -143,23 +145,35 @@ int main(int argc, char** argv, char** envp) {
             }
 
             if (n > 0) {
-                write(fd[0], line, n);
-                if (strcmp(line, "Disconnect\n") == 0) {
-                    free(line);
-                    break;
-                }
-                if (strncmp(line, "Login ", 6) == 0) {
-                    line[n - 1] = '\0';
-                    strcpy(username, line + 6);
-                    logging_in = 1;
+                if (logged_in) {
+                    write(fd[0], line, n);
+                    if (strcmp(line, "Disconnect\n") == 0) {
+                        free(line);
+                        break;
+                    }
                 } else {
-                    logging_in = 0;
+                    if (strcmp(line, "Disconnect\n") == 0) {
+                        write(fd[0], line, n);
+                        free(line);
+                        break;
+                    }
+                    if (strncmp(line, "Login ", 6) == 0) {
+                        write(fd[0], line, n);
+                        line[n - 1] = '\0';
+                        strcpy(username, line + 6);
+                        username[32] = '\0';
+                        logging_in = 1;
+                    } else {
+                        printf("Not Logged In\n");
+                        fflush(stdout);
+                        logging_in = 0;
+                    }
                 }
             }
             free(line);
         }
 
-        // Receive
+        // Server FIFO
         if (FD_ISSET(fd[1], &read_fds)) {
             char buf[MAX_RET_LEN + 1] = {0};
 
@@ -175,6 +189,7 @@ int main(int argc, char** argv, char** envp) {
 
                 // Handle login
                 if (logging_in) {
+                    logging_in = false;
                     // Logging in
                     if (strncmp(buf, "Reject ", 7) == 0) {
                         // Rejected
@@ -187,7 +202,7 @@ int main(int argc, char** argv, char** envp) {
                         printf("Welcome %s. Your balance is %s",
                             username, buf);
                         fflush(stdout);
-                        username[0] = '\0';
+                        logged_in = true;
                         continue;
                     }
                 }
