@@ -185,16 +185,8 @@ void unregister_user(struct user* user, struct system* sys) {
 
         // Remove unused canvas
         if (canvas->owner_id == 0 && canvas->editor_id->size == 0) {
-            // Free remaining placements on this canvas
-            struct node* p = canvas->placements->head;
-            while (p != NULL) {
-                struct node* pnext = p->next;
-                struct placement_wrapper* pw = p->data;
-                animate_destroy_placement(pw->obj);
-                free(pw);
-                p = pnext;
-            }
-            // Remove all placements
+            // Remove all placements in the canvas
+            foreach(canvas->placements, free_placement, false);
             pthread_mutex_unlock(&canvas->placements->mutex);
             free_list(canvas->placements);
             // Remove all editors
