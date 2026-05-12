@@ -88,8 +88,8 @@ int main(int argc, char** argv, char** envp) {
         char* output;
     } MAP [RES_COUNT] = {
         {"-1\n",     "RPC Failed"},
-        {"-2\n",     "Value Error"},
-        {"-3\n",     "Internal Error"},
+        {"-2\n",     "Value error"},
+        {"-3\n",     "Internal error"},
         {"0\n",      "Success"},
         {"0 -1\n",   "Data write failed"},
         {"0 0 -1\n", "Movie write failed"},
