@@ -1,6 +1,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -69,16 +70,14 @@ int main(int argc, char** argv, char** envp) {
     asprintf(&s2c, "FIFO_S2C_%lld", (long long) pid);
 
     // Open FIFOs
-    int fd[2] = {
-        open(c2s, O_WRONLY | O_NONBLOCK),
-        open(s2c, O_RDONLY | O_NONBLOCK)
-    };
+    int c2s_fd = open(c2s, O_WRONLY | O_NONBLOCK);
+    int s2c_fd = open(s2c, O_RDONLY | O_NONBLOCK);
 
     // Free strings
     free(c2s);
     free(s2c);
 
-    if (fd[0] == -1 || fd[1] == -1) {
+    if (c2s_fd == -1 || s2c_fd == -1) {
         perror("open");
         exit(1);
     }
@@ -97,7 +96,8 @@ int main(int argc, char** argv, char** envp) {
     };
 
     int status = 0;
-    int logging_in = 0;
+    bool logging_in = false;
+    bool logged_in = false;
     char username[33] = {0};
 
     fd_set read_fds;
@@ -106,9 +106,9 @@ int main(int argc, char** argv, char** envp) {
     while (1) {
         FD_ZERO(&read_fds);
         FD_SET(STDIN_FILENO, &read_fds);
-        FD_SET(fd[1], &read_fds);
+        FD_SET(s2c_fd, &read_fds);
 
-        int max_fd = fd[1];
+        int max_fd = s2c_fd;
         if (STDIN_FILENO > max_fd) {
             max_fd = STDIN_FILENO;
         }
@@ -120,7 +120,7 @@ int main(int argc, char** argv, char** envp) {
             break;
         }
 
-        // Send
+        // Stdin
         if (FD_ISSET(STDIN_FILENO, &read_fds)) {
             char *line = NULL;
             size_t len = 0;
@@ -129,11 +129,6 @@ int main(int argc, char** argv, char** envp) {
 
             if (n < 0) {
                 free(line);
-                if (feof(stdin)) {
-                    // Stdin closes in tests, keep draining server output
-                    clearerr(stdin);
-                    continue;
-                }
                 if (errno == EINTR) {
                     // Interrupted by a signal
                     continue;
@@ -143,27 +138,39 @@ int main(int argc, char** argv, char** envp) {
             }
 
             if (n > 0) {
-                write(fd[0], line, n);
-                if (strcmp(line, "Disconnect\n") == 0) {
-                    free(line);
-                    break;
-                }
-                if (strncmp(line, "Login ", 6) == 0) {
-                    line[n - 1] = '\0';
-                    strcpy(username, line + 6);
-                    logging_in = 1;
+                if (logged_in) {
+                    write(c2s_fd, line, n);
+                    if (strcmp(line, "Disconnect\n") == 0) {
+                        free(line);
+                        break;
+                    }
                 } else {
-                    logging_in = 0;
+                    if (strcmp(line, "Disconnect\n") == 0) {
+                        write(c2s_fd, line, n);
+                        free(line);
+                        break;
+                    }
+                    if (strncmp(line, "Login ", 6) == 0) {
+                        write(c2s_fd, line, n);
+                        line[n - 1] = '\0';
+                        strcpy(username, line + 6);
+                        username[32] = '\0';
+                        logging_in = 1;
+                    } else {
+                        printf("Not Logged In\n");
+                        fflush(stdout);
+                        logging_in = 0;
+                    }
                 }
             }
             free(line);
         }
 
-        // Receive
-        if (FD_ISSET(fd[1], &read_fds)) {
+        // Server FIFO
+        if (FD_ISSET(s2c_fd, &read_fds)) {
             char buf[MAX_RET_LEN + 1] = {0};
 
-            ssize_t n = read(fd[1], buf, MAX_RET_LEN);
+            ssize_t n = read(s2c_fd, buf, MAX_RET_LEN);
 
             if (n < 0 && errno != EINTR) {
                 status = 1;
@@ -175,6 +182,7 @@ int main(int argc, char** argv, char** envp) {
 
                 // Handle login
                 if (logging_in) {
+                    logging_in = false;
                     // Logging in
                     if (strncmp(buf, "Reject ", 7) == 0) {
                         // Rejected
@@ -187,7 +195,7 @@ int main(int argc, char** argv, char** envp) {
                         printf("Welcome %s. Your balance is %s",
                             username, buf);
                         fflush(stdout);
-                        username[0] = '\0';
+                        logged_in = true;
                         continue;
                     }
                 }
@@ -214,7 +222,7 @@ int main(int argc, char** argv, char** envp) {
             }
         }
     }
-    close(fd[0]);
-    close(fd[1]);
+    close(c2s_fd);
+    close(s2c_fd);
     return status;
 }
