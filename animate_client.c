@@ -11,6 +11,7 @@
 
 #define MAX_RET_LEN (1024)
 #define RES_COUNT (7)
+#define HANDLERS_COUNT (16)
 
 volatile sig_atomic_t connected = 0;
 
@@ -94,6 +95,28 @@ int main(int argc, char** argv, char** envp) {
         {"0 0 -1\n", "Movie write failed"},
         {"0 0 0\n" , "Success"}
     };
+    
+    const struct {
+        char* name;
+        int len;
+    } HANDLERS [HANDLERS_COUNT] = {
+        {"create_canvas",        4},
+        {"destroy_canvas",       2},
+        {"create_sprite",        2},
+        {"create_rectangle",     5},
+        {"create_circle",        4},
+        {"destroy_sprite",       2},
+        {"place_sprite",         5},
+        {"placement_up",         2},
+        {"placement_down",       2},
+        {"placement_top",        2},
+        {"placement_bottom",     2},
+        {"destroy_placement",    2},
+        {"set_animation_params", 6},
+        {"generate",             6},
+        {"share_canvas",         3},
+        {"barrier",              2},
+    };
 
     int status = 0;
     bool logging_in = false;
@@ -139,27 +162,46 @@ int main(int argc, char** argv, char** envp) {
 
             if (n > 0) {
                 if (logged_in) {
+                    // If the user has logged in, relay the cmd to the server
                     write(c2s_fd, line, n);
                     if (strcmp(line, "Disconnect\n") == 0) {
                         free(line);
                         break;
                     }
                 } else {
+                    // If the user is not logged in
                     if (strcmp(line, "Disconnect\n") == 0) {
+                        // If disconnecting, relay to the server and exit client
                         write(c2s_fd, line, n);
                         free(line);
                         break;
                     }
                     if (strncmp(line, "Login ", 6) == 0) {
+                        // If logging in, relay to the server and record name
                         write(c2s_fd, line, n);
                         line[n - 1] = '\0';
                         strcpy(username, line + 6);
                         username[32] = '\0';
                         logging_in = 1;
                     } else {
-                        printf("Not Logged In\n");
-                        fflush(stdout);
+                        // If anything else is entered before logged in
                         logging_in = 0;
+                        bool valid_rpc = false;
+                        for (int i = 0; i < HANDLERS_COUNT; i++) {
+                            if (strncmp(HANDLERS[i].name, line,
+                                HANDLERS[i].len) == 0) {
+                                // Display Not logged in for valid RPC command
+                                valid_rpc = true;
+                                printf("Not logged in\n");
+                                fflush(stdout);
+                                break;
+                            }
+                        }
+                        if (!valid_rpc) {
+                            // Relay to the server if the command is invalid
+                            // Expect "-2" -> "RPC Failed"
+                            write(c2s_fd, line, n);
+                        }
                     }
                 }
             }
