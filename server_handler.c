@@ -1341,7 +1341,7 @@ void generate(char** args, struct session* session,
             "-c:v",
             "libx264",
             "-pix_fmt",
-            "yuv420p",
+            "yuv444p",
             mp4,
             "-y",
             NULL
