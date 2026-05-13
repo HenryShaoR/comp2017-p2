@@ -152,16 +152,16 @@ void unregister_user(struct user* user, struct system* sys) {
     while (curr_canvas != NULL) {
         struct node* next_canvas = curr_canvas->next;
         struct canvas_wrapper* canvas = curr_canvas->data;
+        pthread_mutex_lock(&canvas->editor_id->mutex);
         struct node* pid_node =
-            get(id_wrapper_node, canvas->editor_id, &uid, true);
+            get(id_wrapper_node, canvas->editor_id, &uid, false);
 
         // Remove from editor list
         if (pid_node != NULL) {
-            pthread_mutex_lock(&canvas->editor_id->mutex);
             free(pid_node->data);
-            pthread_mutex_unlock(&canvas->editor_id->mutex);
-            remove_node(canvas->editor_id, pid_node, true);
+            remove_node(canvas->editor_id, pid_node, false);
         }
+        pthread_mutex_unlock(&canvas->editor_id->mutex);
 
         // Not the owner any more, but others can still use the canvas
         if (canvas->owner_id == uid) {
