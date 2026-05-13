@@ -13,10 +13,10 @@
 #include "server_type.h"
 #include "server_utils.h"
 #include "server_handler.h"
+#include "server_thread_pool.h"
 
 int fds[2];
 
-volatile sig_atomic_t server_should_terminate = 0;
 
 static void on_sigusr1(int sig, siginfo_t* info, void* ptr) {
     (void) sig;
@@ -25,11 +25,6 @@ static void on_sigusr1(int sig, siginfo_t* info, void* ptr) {
     pid_t client_pid = info->si_pid;
     write(fds[1], &client_pid, sizeof(client_pid));
     errno = saved_errno;
-}
-
-static void on_terminate(int sig) {
-    (void) sig;
-    server_should_terminate = 1;
 }
 
 void setup_handler(struct system* sys) {
@@ -64,24 +59,6 @@ void setup_handler(struct system* sys) {
         perror("sigaction");
         exit(1);
     }
-
-    // Setup graceful shutdown handlers (no SA_RESTART so epoll_wait returns)
-    struct sigaction sa_term = {0};
-    sa_term.sa_handler = on_terminate;
-    sigemptyset(&sa_term.sa_mask);
-    if (sigaction(SIGTERM, &sa_term, NULL) == -1
-        || sigaction(SIGINT, &sa_term, NULL) == -1) {
-        close(fds[0]);
-        close(fds[1]);
-        shutdown(sys);
-        perror("sigaction term");
-        exit(1);
-    }
-    // Ignore SIGPIPE so writes to closed FIFOs don't kill us.
-    struct sigaction sa_pipe = {0};
-    sa_pipe.sa_handler = SIG_IGN;
-    sigemptyset(&sa_pipe.sa_mask);
-    sigaction(SIGPIPE, &sa_pipe, NULL);
 }
 
 void load_users(struct system* sys) {
@@ -177,8 +154,6 @@ void load_users(struct system* sys) {
 }
 
 struct system* init(size_t pool_size) {
-    (void) pool_size;
-
     // Initialise system and data storage
     struct system* sys = malloc(sizeof(struct system));
     struct linked_list* users = new_list();
@@ -199,18 +174,32 @@ struct system* init(size_t pool_size) {
     sys->users = users;
     sys->canvases = canvases;
     sys->sprites = sprites;
+    sys->thread_pool = init_thread_pool(pool_size);
+    sys->disconnection_timeout = init_thread_pool(1);
     sys->user_id = 1;
     sys->canvas_id = 1;
     sys->sprite_id = 1;
     sys->placement_id = 1;
-    // TODO: implement pool threads
     sys->epoll_fd = -1;
     pthread_mutex_init(&sys->canvas_id_mutex, NULL);
     pthread_mutex_init(&sys->sprite_id_mutex, NULL);
     pthread_mutex_init(&sys->placement_id_mutex, NULL);
 
+    // Allocate thread pools (no threads started yet)
+    if (sys->thread_pool == NULL || sys->disconnection_timeout == NULL) {
+        perror("init_thread_pool");
+        shutdown(sys);
+        exit(1);
+    }
+
+    // Setup SIGUSR1 handler
     setup_handler(sys);
+    // Load users
     load_users(sys);
+
+    // Initialise and start threads
+    start_thread_pool(sys->thread_pool, run_thread, sys);
+    start_thread_pool(sys->disconnection_timeout, run_disconnection, sys);
 
     return sys;
 }

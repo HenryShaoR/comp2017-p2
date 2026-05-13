@@ -17,13 +17,12 @@ void register_session(struct system* sys, int conn_fd);
 void unregister_user(struct user* user, struct system* sys);
 void unregister_session(struct session* session, struct system* sys, bool lock);
 void unregister_terminated_sessions(struct system* sys);
-void process_messages(const struct handler* HANDLERS,
-    struct session* session, struct system* sys);
+void process_messages(struct session* session, struct system* sys);
 
 // Entry point
 void start(struct system* sys, int conn_fd);
-void handle_rpc(const struct handler* HANDLERS, const char* cmd,
-    struct session* session, struct system* sys, char** ret_val);
+void handle_rpc(const char* cmd, struct session* session, struct system* sys,
+    char** ret_val);
 
 // Handlers
 void create_canvas(char** args, struct session* session,

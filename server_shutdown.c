@@ -6,6 +6,7 @@
 
 #include <animate/animate.h>
 
+#include "server_thread_pool.h"
 #include "server_utils.h"
 #include "server_type.h"
 
@@ -78,6 +79,9 @@ void shutdown(struct system* sys) {
     if (sys->epoll_fd != -1) {
         close(sys->epoll_fd);
     }
+
+    destroy_thread_pool(sys->thread_pool);
+    destroy_thread_pool(sys->disconnection_timeout);
 
     free(sys);
 }

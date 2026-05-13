@@ -235,6 +235,15 @@ struct node* get_session(struct system* sys, const pid_t* pid) {
     return NULL;
 }
 
+struct user* get_session_user(struct system* sys, struct session* session) {
+    struct user* user = session->user;
+    if (user == NULL) {
+        // Not logged in
+        return sys->users->head->data;
+    }
+    return user;
+}
+
 struct session* find_session_by_pid(struct system* sys, pid_t pid) {
     if (sys == NULL) {
         return NULL;

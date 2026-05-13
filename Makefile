@@ -1,5 +1,5 @@
 CFLAGS := -Wall -Wextra
-SERVER_SRC := animate_server.c server_handler.c server_utils.c server_shutdown.c server_access_check.c
+SERVER_SRC := animate_server.c server_handler.c server_utils.c server_shutdown.c server_access_check.c server_thread_pool.c
 
 .PHONY: default libanimate clean rm_tmp all
 

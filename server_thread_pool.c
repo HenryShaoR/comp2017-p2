@@ -1,3 +1,321 @@
 #include "server_thread_pool.h"
 
-// TODO
+#include <pthread.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "server_handler.h"
+#include "server_type.h"
+#include "server_utils.h"
+
+struct thread_pool* init_thread_pool(size_t size) {
+    struct thread_pool* thread_pool = malloc(sizeof(struct thread_pool));
+    // Use calloc so all thread IDs are zero-initialised (not yet started)
+    pthread_t* threads = calloc(size, sizeof(pthread_t));
+    struct linked_list* jobs = new_list();
+    if (thread_pool == NULL || threads == NULL || jobs == NULL) {
+        free(thread_pool);
+        free(threads);
+        free_list(jobs);
+        return NULL;
+    }
+
+    thread_pool->size = size;
+    thread_pool->threads = threads;
+    thread_pool->jobs = jobs;
+    pthread_cond_init(&thread_pool->jobs_updated, NULL);
+
+    return thread_pool;
+}
+
+void start_thread_pool(struct thread_pool* thread_pool, resolve_promise fn,
+    struct system* sys) {
+
+    if (thread_pool == NULL) {
+        return;
+    }
+    for (size_t i = 0; i < thread_pool->size; i++) {
+        pthread_create(&thread_pool->threads[i], NULL, fn, sys);
+    }
+}
+
+void destroy_thread_pool(struct thread_pool* thread_pool) {
+    if (thread_pool == NULL) {
+        return;
+    }
+
+    for (size_t i = 0; i < thread_pool->size; i++) {
+        if (thread_pool->threads[i] != 0) {
+            pthread_cancel(thread_pool->threads[i]);
+        }
+    }
+    for (size_t i = 0; i < thread_pool->size; i++) {
+        if (thread_pool->threads[i] != 0) {
+            (void) pthread_join(thread_pool->threads[i], NULL);
+        }
+    }
+
+    foreach(thread_pool->jobs, free_promise, true);
+    free_list(thread_pool->jobs);
+    free(thread_pool->threads);
+    free(thread_pool);
+}
+
+int add_job(struct thread_pool* thread_pool, pid_t pid, const char* cmd) {
+    printf("got job: %s\n", cmd);
+    if (thread_pool == NULL) {
+        return -3;
+    }
+
+    struct promise* job = malloc(sizeof(*job));
+    char* cmd_cpy = malloc(strlen(cmd) + 1);
+    if (job == NULL || cmd_cpy == NULL) {
+        free(job);
+        free(cmd_cpy);
+        return -3;
+    }
+
+    strcpy(cmd_cpy, cmd);
+
+    job->pid = pid;
+    job->cmd = cmd_cpy;
+    job->ret_val = NULL;
+    clock_gettime(CLOCK_MONOTONIC, &job->timestamp);
+    job->state = PENDING;
+
+    if (append(thread_pool->jobs, job, true) != 0) {
+        free(job);
+        free(cmd_cpy);
+        return -3;
+    }
+    pthread_cond_signal(&thread_pool->jobs_updated);
+    return 0;
+}
+
+int add_disconnection(struct thread_pool* thread_pool, pid_t pid) {
+    if (thread_pool == NULL) {
+        return -3;
+    }
+
+    struct promise* job = malloc(sizeof(*job));
+    if (job == NULL) {
+        return -3;
+    }
+
+    job->pid = pid;
+    job->cmd = NULL;
+    job->ret_val = NULL;
+    clock_gettime(CLOCK_MONOTONIC, &job->timestamp);
+    job->state = PENDING;
+
+    if (append(thread_pool->jobs, job, true) != 0) {
+        return -3;
+    }
+    pthread_cond_signal(&thread_pool->jobs_updated);
+    return 0;
+}
+
+void handle_rpc_return(struct promise* job, struct system* sys) {
+    char* cmd = job->cmd;
+    char* ret_val = job->ret_val;
+    struct node* session_node = get_session(sys, &job->pid);
+    if (session_node == NULL) {
+        return;
+    }
+    struct session* session = session_node->data;
+    struct user* user = get_session_user(sys, session);
+
+    // get_session already holds user->sessions->mutex; no additional lock needed.
+
+    if (ret_val != NULL) {
+        // Handle disconnection: No write
+        if (strcmp(cmd, "Disconnect") == 0) {
+            pthread_mutex_unlock(&user->sessions->mutex);
+            return;
+        }
+
+        printf("return %s: %s", cmd, ret_val);
+        // Write to S2C FIFO
+        write(session->s2c, ret_val, strlen(ret_val));
+
+        if (strncmp(ret_val, "Reject ", 7) == 0) {
+            // Login unsuccessful, disconnect the session
+            job->ret_val = NULL;
+            free(ret_val);
+
+            // Add the job to the job list for the thread to wait ~1s
+            // before unregistering the session
+            struct promise* disconn_job = malloc(sizeof(*disconn_job));
+            if (disconn_job == NULL) {
+                // If fail to create the job, unregister the session
+                unregister_session(session, sys, false);
+                pthread_mutex_unlock(&user->sessions->mutex);
+                return;
+            }
+
+            disconn_job->pid = session->pid;
+            disconn_job->cmd = NULL;
+            disconn_job->ret_val = NULL;
+            clock_gettime(CLOCK_MONOTONIC, &disconn_job->timestamp);
+            disconn_job->state = PENDING;
+
+            if (append(sys->disconnection_timeout->jobs, disconn_job, true)
+                != 0) {
+
+                free(disconn_job);
+                unregister_session(session, sys, false);
+                pthread_mutex_unlock(&user->sessions->mutex);
+                return;
+            }
+            // Signal the disconnection thread of the new job
+            pthread_cond_signal(&sys->disconnection_timeout->jobs_updated);
+            pthread_mutex_unlock(&user->sessions->mutex);
+            return;
+        }
+
+        job->ret_val = NULL;
+        free(ret_val);
+    }
+    pthread_mutex_unlock(&user->sessions->mutex);
+}
+
+struct promise* next_job(struct thread_pool* thread_pool,
+    struct system* sys) {
+
+    pthread_mutex_lock(&thread_pool->jobs->mutex);
+    struct node* curr = thread_pool->jobs->head;
+    while (true) {
+        if (curr == NULL) {
+            // When there is no job to handle, wait for the next new job
+            pthread_cond_wait(&thread_pool->jobs_updated,
+                &thread_pool->jobs->mutex);
+            curr = thread_pool->jobs->head;
+            continue;
+        }
+
+        struct node* next = curr->next;
+        struct promise* job = curr->data;
+
+        switch (job->state) {
+            case PENDING:
+                // Job not yet handled, return the job to handle it
+                job->state = RUNNING;
+                pthread_mutex_unlock(&thread_pool->jobs->mutex);
+                // TODO: keep iterating and respond allowed resolved promises
+                return job;
+            case RESOLVED:
+                // Job already serviced; send the response then remove it
+                // TODO: do not respond if the current session has
+                // TODO: non-RESOLVED jobs before.
+                handle_rpc_return(job, sys);
+                remove_node(thread_pool->jobs, curr, false);
+                free(job->cmd);
+                free(job->ret_val);
+                free(job);
+                break;
+            default:
+                // Job is being proceeded
+                break;
+        }
+        // The current job is not pending, check the next job
+        curr = next;
+    }
+}
+
+// concrete resolve_promise functions
+
+void* run_thread(void* args) {
+    struct system* sys = args;
+    while (1) {
+        struct promise* job = next_job(sys->thread_pool, sys);
+        struct node* session_node = get_session(sys, &job->pid);
+        if (session_node == NULL) {
+            // Session is disconnected
+            job->state = RESOLVED;
+            pthread_cond_signal(&sys->thread_pool->jobs_updated);
+            continue;
+        }
+        struct session* session = session_node->data;
+        struct user* user = get_session_user(sys, session);
+        pthread_mutex_unlock(&user->sessions->mutex);
+        // Lock in the user and handle the job
+        if (job->cmd != NULL && strcmp(job->cmd, "Disconnect") == 0) {
+            // Disconnection requires the user to be locked
+            if (pthread_mutex_trylock(&user->mutex) == 0) {
+                handle_rpc(job->cmd, session, sys, &job->ret_val);
+                pthread_mutex_unlock(&user->mutex);
+                // Notify the thread pool of the user mutex being unlocked
+                job->state = RESOLVED;
+                pthread_cond_signal(&sys->thread_pool->jobs_updated);
+            }
+            // If the user cannot be locked, find the next job to do
+            job->state = PENDING;
+        } else {
+            // Other commands from the same users can run in parallel
+            handle_rpc(job->cmd, session, sys, &job->ret_val);
+            // Notify the thread pool of the user mutex being unlocked
+            job->state = RESOLVED;
+            pthread_cond_signal(&sys->thread_pool->jobs_updated);
+        }
+    }
+}
+
+void* run_disconnection(void* args) {
+    struct system* sys = args;
+    while (1) {
+        struct promise* job = next_job(sys->disconnection_timeout, sys);
+        struct node* session_node = get_session(sys, &job->pid);
+        if (session_node == NULL) {
+            // Session is already disconnected
+            job->state = RESOLVED;
+            pthread_cond_signal(&sys->disconnection_timeout->jobs_updated);
+            continue;
+        }
+        struct session* session = session_node->data;
+        struct user* user = get_session_user(sys, session);
+        pthread_mutex_unlock(&user->sessions->mutex);
+
+        struct timespec curr_time;
+        clock_gettime(CLOCK_MONOTONIC, &curr_time);
+        long sleep_us =
+            (curr_time.tv_sec - job->timestamp.tv_sec + 1) * 1000000L +
+            (curr_time.tv_nsec - job->timestamp.tv_nsec) / 1000L;
+
+        if (sleep_us > 0) {
+            usleep(sleep_us);
+        }
+
+        // The session may have been unregistered during the sleep, so
+        // lock user->mutex first
+        pthread_mutex_lock(&user->mutex);
+        struct node* check_node = get_session(sys, &job->pid);
+        if (check_node == NULL) {
+            // Already unregistered by another path
+            pthread_mutex_unlock(&user->mutex);
+            job->state = RESOLVED;
+            pthread_cond_signal(&sys->disconnection_timeout->jobs_updated);
+            continue;
+        }
+        struct session* valid_session = check_node->data;
+        struct user* valid_user = get_session_user(sys, valid_session);
+        unregister_session(valid_session, sys, false);
+        pthread_mutex_unlock(&valid_user->sessions->mutex);
+        pthread_mutex_unlock(&user->mutex);
+
+        // Notify the disconnection thread pool of the completed job
+        job->state = RESOLVED;
+        pthread_cond_signal(&sys->disconnection_timeout->jobs_updated);
+    }
+}
+
+// helpers
+
+void free_promise(struct node* promise_node) {
+    struct promise* job = promise_node->data;
+    free(job->cmd);
+    free(job->ret_val);
+    free(job);
+}

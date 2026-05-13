@@ -24,16 +24,17 @@ struct session {
     pid_t pid;
     int c2s;                        // FD
     int s2c;                        // FD
-    char* c2s_path;                 // malloc
-    char* s2c_path;                 // malloc
+    char* c2s_path;                 // heap
+    char* s2c_path;                 // heap
     struct user* user;              // Nullable         NULL: not logged in
 };
 
 struct user {
     size_t id;
-    char* username;                 // malloc, Nullable: sessions not logged in
+    char* username;                 // heap, Nullable: sessions not logged in
     ssize_t balance;
     struct linked_list* sessions;   // linked_list<session>
+    pthread_mutex_t mutex;
 };
 
 // Wrappers
@@ -71,10 +72,41 @@ struct id_wrapper {
 
 // System
 
+enum promise_state {
+    PENDING,
+    RUNNING,
+    DEFERRED,
+    RESOLVED,
+};
+
+struct promise {
+    pid_t pid;
+    char* cmd;                      // heap
+    char* ret_val;                  // heap
+    struct timespec timestamp;
+    enum promise_state state;
+    // State transitions:
+    // PENDING -> RUNNING -> DEFERRED (blocked by barrier) -> RESOLVED
+    // or PENDING -> RUNNING -> RESOLVED
+};
+
+struct disconnection_promise {
+    pid_t pid;
+};
+
+struct thread_pool {
+    size_t size;
+    pthread_t* threads;
+    struct linked_list* jobs;       // linked_list<promise>
+    pthread_cond_t jobs_updated;
+};
+
 struct system {
     struct linked_list* users;      // linked_list<user>    head: not logged in
     struct linked_list* canvases;   // linked_list<canvas_wrapper>
     struct linked_list* sprites;    // linked_list<sprite_wrapper>
+    struct thread_pool* thread_pool;
+    struct thread_pool* disconnection_timeout;
     size_t user_id;
     size_t canvas_id;
     size_t sprite_id;

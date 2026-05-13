@@ -18,6 +18,7 @@
 
 #include "server_access_check.h"
 #include "server_shutdown.h"
+#include "server_thread_pool.h"
 #include "server_type.h"
 #include "server_utils.h"
 
@@ -32,6 +33,27 @@ extern volatile sig_atomic_t server_should_terminate;
 #define S2C_OPEN_RETRY_US   (1000)
 // Macro for checking disconnected clients
 #define HANDSHAKE_INTERVAL  (1)
+
+const struct handler HANDLERS[HANDLERS_COUNT] = {
+    {"create_canvas",        create_canvas,        4},
+    {"destroy_canvas",       destroy_canvas,       2},
+    {"create_sprite",        create_sprite,        2},
+    {"create_rectangle",     create_rectangle,     5},
+    {"create_circle",        create_circle,        4},
+    {"destroy_sprite",       destroy_sprite,       2},
+    {"place_sprite",         place_sprite,         5},
+    {"placement_up",         placement_up,         2},
+    {"placement_down",       placement_down,       2},
+    {"placement_top",        placement_top,        2},
+    {"placement_bottom",     placement_bottom,     2},
+    {"destroy_placement",    destroy_placement,    2},
+    {"set_animation_params", set_animation_params, 6},
+    {"Login",                login,                2},
+    {"Disconnect",           disconnect,           1},
+    {"generate",             generate,             6},
+    {"share_canvas",         share_canvas,         3},
+    {"barrier",              barrier,              2},
+};
 
 // Client management
 
@@ -276,6 +298,17 @@ void unregister_session(struct session* session, struct system* sys,
     }
 }
 
+void add_disconnect_job(struct system* sys, struct session* session) {
+    // Unregister session
+    char* cmd = malloc(strlen("Disconnect") + 1);
+    if (cmd == NULL) {
+        perror("malloc");
+        return;
+    }
+    strcpy(cmd, "Disconnect");
+    add_job(sys->thread_pool, session->pid, cmd);
+}
+
 void unregister_terminated_sessions(struct system* sys) {
     struct node* curr_user = sys->users->head;
     while (curr_user != NULL) {
@@ -291,7 +324,7 @@ void unregister_terminated_sessions(struct system* sys) {
 
             if (kill(session->pid, 0) == -1 && errno == ESRCH) {
                 // If sending signal fails (client disconnects abnormally)
-                unregister_session(session, sys, false);  // Unregister session
+                add_disconnect_job(sys, session);
             }
             curr_session = next_session;
         }
@@ -302,8 +335,7 @@ void unregister_terminated_sessions(struct system* sys) {
     }
 }
 
-void process_messages(const struct handler* HANDLERS,
-    struct session* session, struct system* sys) {
+void process_messages(struct session* session, struct system* sys) {
     if (session == NULL || session->c2s == -1) {
         return;
     }
@@ -311,8 +343,9 @@ void process_messages(const struct handler* HANDLERS,
     char buf[MAX_BUF_SIZE];
     ssize_t n = read(session->c2s, buf, sizeof(buf) - 1);
     if (n == 0) {
-        // Client fails to send any data
-        unregister_session(session, sys, true);
+        // Client disconnected
+        // Unregister session
+        add_disconnect_job(sys, session);
         return;
     }
     if (n < 0) {
@@ -321,7 +354,8 @@ void process_messages(const struct handler* HANDLERS,
             return;
         }
         perror("read c2s");
-        unregister_session(session, sys, true);
+        // Unregister session
+        add_disconnect_job(sys, session);
         return;
     }
     buf[n] = '\0';
@@ -332,29 +366,9 @@ void process_messages(const struct handler* HANDLERS,
     while (cmd != NULL) {
         // Process one command at each time
 
-        char* ret_val = NULL;
-        handle_rpc(HANDLERS, cmd, session, sys, &ret_val);
-
-        if (ret_val != NULL) {
-            // Handle disconnection: No write
-            if (strcmp(cmd, "Disconnect") == 0) {
-                free(ret_val);
-                return;
-            }
-
-            // Write to S2C FIFO
-            write(session->s2c, ret_val, strlen(ret_val));
-
-            if (strncmp(ret_val, "Reject ", 7) == 0) {
-                // Login unsuccessful, disconnect the session
-                // TODO: non-blocking
-                sleep(1);
-                free(ret_val);
-                unregister_session(session, sys, true);
-                return;
-            }
-
-            free(ret_val);
+        if (add_job(sys->thread_pool, session->pid, cmd) == -3) {
+            perror("add_job");
+            return;
         }
         // Next command
         cmd = strtok_r(NULL, "\n", &save_ptr);
@@ -364,26 +378,6 @@ void process_messages(const struct handler* HANDLERS,
 // Entry point
 
 void start(struct system* sys, int conn_fd) {
-    const struct handler HANDLERS[HANDLERS_COUNT] = {
-        {"create_canvas",        create_canvas,        4},
-        {"destroy_canvas",       destroy_canvas,       2},
-        {"create_sprite",        create_sprite,        2},
-        {"create_rectangle",     create_rectangle,     5},
-        {"create_circle",        create_circle,        4},
-        {"destroy_sprite",       destroy_sprite,       2},
-        {"place_sprite",         place_sprite,         5},
-        {"placement_up",         placement_up,         2},
-        {"placement_down",       placement_down,       2},
-        {"placement_top",        placement_top,        2},
-        {"placement_bottom",     placement_bottom,     2},
-        {"destroy_placement",    destroy_placement,    2},
-        {"set_animation_params", set_animation_params, 6},
-        {"Login",                login,                2},
-        {"Disconnect",           disconnect,           1},
-        {"generate",             generate,             6},
-        {"share_canvas",         share_canvas,         3},
-        {"barrier",              barrier,              2},
-    };
     // Create the epoll to monitor client connections and commands
     int epoll_fd = epoll_create1(EPOLL_CLOEXEC);
     if (epoll_fd == -1) {
@@ -407,9 +401,6 @@ void start(struct system* sys, int conn_fd) {
     struct epoll_event events[EPOLL_MAX_EVENTS];
     time_t last_handshake = time(NULL);
     while (1) {
-        if (server_should_terminate) {
-            break;
-        }
         // Wait for any new connections/commands
         // Timeout to check if a client terminates ungracefully.
         int n = epoll_wait(epoll_fd, events, EPOLL_MAX_EVENTS,
@@ -432,7 +423,7 @@ void start(struct system* sys, int conn_fd) {
                 // Handle new command
                 struct session* session = events[i].data.ptr;
                 // TODO: fix potential use-after-free for session
-                process_messages(HANDLERS, session, sys);
+                process_messages(session, sys);
             }
         }
 
@@ -449,8 +440,8 @@ void start(struct system* sys, int conn_fd) {
     sys->epoll_fd = -1;
 }
 
-void handle_rpc(const struct handler* HANDLERS, const char* cmd,
-    struct session* session, struct system* sys, char** ret_val) {
+void handle_rpc(const char* cmd, struct session* session, struct system* sys,
+    char** ret_val) {
 
     char** args = malloc(sizeof(char*) * MAX_SPLIT);
     if (args == NULL) {

@@ -149,6 +149,8 @@ int main(int argc, char** argv, char** envp) {
                     break;
                 }
                 if (strncmp(line, "Login ", 6) == 0) {
+                    // TODO: Later RPCs may overwrite logging_in.
+                    // TODO: Match requests/responses via queue.
                     line[n - 1] = '\0';
                     strcpy(username, line + 6);
                     logging_in = 1;
@@ -171,6 +173,7 @@ int main(int argc, char** argv, char** envp) {
             }
 
             if (n > 0) {
+                // TODO: May contain multiple return values, tokenise
                 buf[n] = '\0';
 
                 // Handle login
