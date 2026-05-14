@@ -14,10 +14,14 @@ void free_session(struct node* session_node) {
     struct session* session = session_node->data;
     if (session->c2s != -1) {
         close(session->c2s);
+        unlink(session->c2s_path);
     }
     if (session->s2c != -1) {
         close(session->s2c);
+        unlink(session->s2c_path);
     }
+    free(session->c2s_path);
+    free(session->s2c_path);
     free(session);
 }
 

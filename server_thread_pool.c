@@ -57,7 +57,12 @@ void destroy_thread_pool(struct thread_pool* thread_pool) {
         }
     }
 
-    foreach(thread_pool->jobs, free_promise, true);
+    // Jobs are cancelled, no need to lock
+    foreach(thread_pool->jobs, free_promise, false);
+    // Unlock mutex before destroying
+    if (pthread_mutex_trylock(&thread_pool->jobs->mutex) == 0) {
+        pthread_mutex_unlock(&thread_pool->jobs->mutex);
+    }
     free_list(thread_pool->jobs);
     free(thread_pool->threads);
     free(thread_pool);
