@@ -244,6 +244,30 @@ struct user* get_session_user(struct system* sys, struct session* session) {
     return user;
 }
 
+struct node* get_head(struct linked_list* list, bool lock) {
+    if (list == NULL) {
+        return NULL;
+    }
+    if (lock) {
+        pthread_mutex_lock(&list->mutex);
+    }
+    return list->head;
+}
+
+struct node* dequeue(struct linked_list* list, bool lock) {
+    struct node* head = get_head(list, lock);
+    if (list == NULL || head == NULL) {
+        return NULL;
+    }
+    list->head = head->next;
+    if (head->next != NULL) {
+        head->next->prev = NULL;
+    }
+    head->next = NULL;
+    (list->size)--;
+    return head;
+}
+
 struct session* find_session_by_pid(struct system* sys, pid_t pid) {
     if (sys == NULL) {
         return NULL;

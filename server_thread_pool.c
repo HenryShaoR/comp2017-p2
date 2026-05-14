@@ -2,7 +2,6 @@
 
 #include <pthread.h>
 #include <stdbool.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -65,7 +64,6 @@ void destroy_thread_pool(struct thread_pool* thread_pool) {
 }
 
 int add_job(struct thread_pool* thread_pool, pid_t pid, const char* cmd) {
-    printf("got job: %s\n", cmd);
     if (thread_pool == NULL) {
         return -3;
     }
@@ -137,7 +135,6 @@ void handle_rpc_return(struct promise* job, struct system* sys) {
             return;
         }
 
-        printf("return %s: %s", cmd, ret_val);
         // Write to S2C FIFO
         write(session->s2c, ret_val, strlen(ret_val));
 
@@ -184,7 +181,6 @@ void handle_rpc_return(struct promise* job, struct system* sys) {
 
 struct promise* next_job(struct thread_pool* thread_pool,
     struct system* sys) {
-
     pthread_mutex_lock(&thread_pool->jobs->mutex);
     struct node* curr = thread_pool->jobs->head;
     while (true) {

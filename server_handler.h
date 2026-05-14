@@ -18,7 +18,7 @@ void unregister_user(struct user* user, struct system* sys);
 void unregister_session(struct session* session, struct system* sys, bool lock);
 void add_disconnect_job(struct system* sys, struct session* session);
 void unregister_terminated_sessions(struct system* sys);
-void process_messages(struct session* session, struct system* sys);
+void process_messages(pid_t pid, struct system* sys);
 
 // Entry point
 void start(struct system* sys, int conn_fd);

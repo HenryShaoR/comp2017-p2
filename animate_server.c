@@ -81,6 +81,7 @@ void load_users(struct system* sys) {
     not_logged_in->balance = -1;
     not_logged_in->username = NULL;
     not_logged_in->sessions = not_logged_in_sessions;
+    pthread_mutex_init(&not_logged_in->mutex, NULL);
 
     (sys->user_id)++;
 
@@ -135,6 +136,7 @@ void load_users(struct system* sys) {
         user->balance = balance;
         user->username = username_copy;
         user->sessions = sessions;
+        pthread_mutex_init(&user->mutex, NULL);
 
         (sys->user_id)++;
 

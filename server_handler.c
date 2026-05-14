@@ -157,7 +157,7 @@ void register_session(struct system* sys, int conn_fd) {
     // Update the epoll event
     struct epoll_event ev = {
         .events = EPOLLIN,
-        .data.ptr = session,
+        .data.u64 = (uint64_t) session->pid,
     };
     if (epoll_ctl(sys->epoll_fd, EPOLL_CTL_ADD, c2s_fd, &ev) == -1) {
         perror("epoll_ctl ADD c2s");
@@ -244,7 +244,6 @@ void unregister_user(struct user* user, struct system* sys) {
 
 void unregister_session(struct session* session, struct system* sys,
     bool lock) {
-
     // Remove session from user's session list
     struct user* user = session->user;
     if (user == NULL) {
@@ -268,7 +267,6 @@ void unregister_session(struct session* session, struct system* sys,
     }
 
     // Close FIFOs
-
     if (session->c2s != -1) {
         // Delete the c2s FIFO from epoll
         epoll_ctl(sys->epoll_fd, EPOLL_CTL_DEL, session->c2s, NULL);
@@ -335,17 +333,23 @@ void unregister_terminated_sessions(struct system* sys) {
     }
 }
 
-void process_messages(struct session* session, struct system* sys) {
-    if (session == NULL || session->c2s == -1) {
+void process_messages(pid_t pid, struct system* sys) {
+    struct node* session_node = get_session(sys, &pid);
+    if (session_node == NULL || session_node->data == NULL) {
+        return;
+    }
+    struct session* session = session_node->data;
+    struct user* user = get_session_user(sys, session);
+    if (session->c2s == -1) {
+        pthread_mutex_unlock(&user->sessions->mutex);
         return;
     }
     // Read from the user's c2s FIFO
     char buf[MAX_BUF_SIZE];
     ssize_t n = read(session->c2s, buf, sizeof(buf) - 1);
     if (n == 0) {
-        // Client disconnected
-        // Unregister session
-        add_disconnect_job(sys, session);
+        // Client disconnected, delegate to unregister_terminated_sessions
+        pthread_mutex_unlock(&user->sessions->mutex);
         return;
     }
     if (n < 0) {
@@ -356,6 +360,7 @@ void process_messages(struct session* session, struct system* sys) {
         perror("read c2s");
         // Unregister session
         add_disconnect_job(sys, session);
+        pthread_mutex_unlock(&user->sessions->mutex);
         return;
     }
     buf[n] = '\0';
@@ -368,11 +373,13 @@ void process_messages(struct session* session, struct system* sys) {
 
         if (add_job(sys->thread_pool, session->pid, cmd) == -3) {
             perror("add_job");
+            pthread_mutex_unlock(&user->sessions->mutex);
             return;
         }
         // Next command
         cmd = strtok_r(NULL, "\n", &save_ptr);
     }
+    pthread_mutex_unlock(&user->sessions->mutex);
 }
 
 // Entry point
@@ -388,7 +395,7 @@ void start(struct system* sys, int conn_fd) {
 
     struct epoll_event ev = {
         .events = EPOLLIN,
-        .data.ptr = NULL,  // NULL: connection pipe; otherwise: struct session*
+        .data.u64 = 0,  // 0: connection pipe; otherwise: pid
     };
 
     if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, conn_fd, &ev) == -1) {
@@ -416,14 +423,13 @@ void start(struct system* sys, int conn_fd) {
 
         // Handle new messages
         for (int i = 0; i < n; i++) {
-            if (events[i].data.ptr == NULL) {
+            if (events[i].data.u64 == 0) {
                 // Handle new connection
                 register_session(sys, conn_fd);
             } else {
                 // Handle new command
-                struct session* session = events[i].data.ptr;
-                // TODO: fix potential use-after-free for session
-                process_messages(session, sys);
+                pid_t pid = (pid_t) events[i].data.u64;
+                process_messages(pid, sys);
             }
         }
 
