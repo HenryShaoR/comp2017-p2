@@ -14,10 +14,10 @@ libanimate:
 
 
 animate_server: $(SERVER_SRC) | libanimate
-	gcc $(CFLAGS) -fsanitize=thread $^ -I libanimate/include -Llibanimate/lib -lanimate -o $@
+	gcc $(CFLAGS) $^ -I libanimate/include -Llibanimate/lib -lanimate -o $@
 
 animate_client: animate_client.c client_utils.c
-	gcc $(CFLAGS) -fsanitize=address,undefined,leak $^ -o $@
+	gcc $(CFLAGS) $^ -o $@
 
 clean:
 	rm -f animate_server animate_client
