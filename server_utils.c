@@ -152,63 +152,44 @@ void remove_node_no_free(struct linked_list* list, struct node* node, bool lock)
     }
 }
 
-struct node* get(const cmp fn, struct linked_list* list, const void* id,
-    bool lock) {
+struct node* get(const cmp fn, struct linked_list* list, const void* id) {
+    // list->mutex should be locked before calling
 
     if (list == NULL) {
         return NULL;
     }
 
-    if (lock) {
-        pthread_mutex_lock(&list->mutex);
-    }
-
     struct node* curr = list->head;
     while (curr != NULL) {
         if (fn(curr->data, id)) {
-            if (lock) {
-                pthread_mutex_unlock(&list->mutex);
-            }
             return curr;
         }
         curr = curr->next;
     }
 
-    if (lock) {
-        pthread_mutex_unlock(&list->mutex);
-    }
     return NULL;
 }
 
-struct node* get_placement(struct linked_list* canvases, const size_t* id,
-    bool lock) {
+struct node* get_placement(struct linked_list* canvases, const size_t* id) {
+    // canvases->mutex should be locked before calling
 
     if (canvases == NULL) {
         return NULL;
     }
 
-    if (lock) {
-        pthread_mutex_lock(&canvases->mutex);
-    }
-
     struct node* curr = canvases->head;
     while (curr != NULL) {
         struct canvas_wrapper* canvas = curr->data;
+        // placement is protected by canvases->mutex
         struct node* placement =
-            get(placement_wrapper_node, canvas->placements, id, true);
+            get(placement_wrapper_node, canvas->placements, id);
 
         if (placement != NULL) {
-            if (lock) {
-                pthread_mutex_unlock(&canvases->mutex);
-            }
             return placement;
         }
         curr = curr->next;
     }
 
-    if (lock) {
-        pthread_mutex_unlock(&canvases->mutex);
-    }
     return NULL;
 
 }
@@ -222,11 +203,10 @@ struct node* get_session(struct system* sys, const pid_t* pid) {
     while (curr != NULL) {
         struct user* user = curr->data;
         pthread_mutex_lock(&user->sessions->mutex);
-        struct node* session =
-            get(session_node, user->sessions, pid, false);
+        struct node* session = get(session_node, user->sessions, pid);
 
         if (session != NULL) {
-            // Leave the sessions locked
+            // user->sessions->mutex is locked when return
             return session;
         }
         pthread_mutex_unlock(&user->sessions->mutex);
@@ -244,18 +224,17 @@ struct user* get_session_user(struct system* sys, struct session* session) {
     return user;
 }
 
-struct node* get_head(struct linked_list* list, bool lock) {
+struct node* get_head(struct linked_list* list) {
+    // list->mutex should be locked before calling
     if (list == NULL) {
         return NULL;
-    }
-    if (lock) {
-        pthread_mutex_lock(&list->mutex);
     }
     return list->head;
 }
 
-struct node* dequeue(struct linked_list* list, bool lock) {
-    struct node* head = get_head(list, lock);
+struct node* dequeue(struct linked_list* list) {
+    // list->mutex should be locked before calling
+    struct node* head = get_head(list);
     if (list == NULL || head == NULL) {
         return NULL;
     }
@@ -266,25 +245,6 @@ struct node* dequeue(struct linked_list* list, bool lock) {
     head->next = NULL;
     (list->size)--;
     return head;
-}
-
-struct session* find_session_by_pid(struct system* sys, pid_t pid) {
-    if (sys == NULL) {
-        return NULL;
-    }
-
-    struct node* curr = sys->users->head;
-    while (curr != NULL) {
-        struct user* user = curr->data;
-        struct node* found =
-            get(session_node, user->sessions, &pid, true);
-
-        if (found != NULL) {
-            return found->data;
-        }
-        curr = curr->next;
-    }
-    return NULL;
 }
 
 void foreach(struct linked_list* list, const operation fn, bool lock) {

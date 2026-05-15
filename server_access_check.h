@@ -3,11 +3,11 @@
 
 #include "server_type.h"
 
-int canvas_permission(const struct canvas_wrapper* canvas,
+bool canvas_permission(const struct canvas_wrapper* canvas,
     const struct user* user);
-int sprite_permission(const struct sprite_wrapper* sprite,
+bool sprite_permission(const struct sprite_wrapper* sprite,
     const struct user* user);
-int placement_permission(const struct placement_wrapper* placement,
+bool placement_permission(const struct placement_wrapper* placement,
     const struct user* user);
 
 #endif //P2_SERVER_ACCESS_CHECK_H

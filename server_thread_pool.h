@@ -4,6 +4,7 @@
 #include "server_type.h"
 
 /* Mutex locking order:
+ * sys->thread_pool->jobs->mutex
  * sys->users->data                 Only to be locked/unlocked by thread pool
  * sys->canvases
  * sys->sprites

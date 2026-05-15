@@ -69,6 +69,7 @@ void destroy_thread_pool(struct thread_pool* thread_pool) {
 }
 
 int add_job(struct thread_pool* thread_pool, pid_t pid, const char* cmd) {
+    // thread_pool->jobs must be locked
     if (thread_pool == NULL) {
         return -3;
     }
@@ -89,7 +90,7 @@ int add_job(struct thread_pool* thread_pool, pid_t pid, const char* cmd) {
     clock_gettime(CLOCK_MONOTONIC, &job->timestamp);
     job->state = PENDING;
 
-    if (append(thread_pool->jobs, job, true) != 0) {
+    if (append(thread_pool->jobs, job, false) != 0) {
         free(job);
         free(cmd_cpy);
         return -3;
@@ -164,17 +165,24 @@ void handle_rpc_return(struct promise* job, struct system* sys) {
             clock_gettime(CLOCK_MONOTONIC, &disconn_job->timestamp);
             disconn_job->state = PENDING;
 
+            pthread_mutex_unlock(&user->sessions->mutex);
+
             if (append(sys->disconnection_timeout->jobs, disconn_job, true)
                 != 0) {
 
                 free(disconn_job);
+                session_node = get_session(sys, &job->pid);
+                if (session_node == NULL) {
+                    return;
+                }
+                session = session_node->data;
+                user = get_session_user(sys, session);
                 unregister_session(session, sys, false);
                 pthread_mutex_unlock(&user->sessions->mutex);
                 return;
             }
             // Signal the disconnection thread of the new job
             pthread_cond_signal(&sys->disconnection_timeout->jobs_updated);
-            pthread_mutex_unlock(&user->sessions->mutex);
             return;
         }
 
@@ -204,7 +212,6 @@ struct promise* next_job(struct thread_pool* thread_pool,
             case PENDING:
                 // Job not yet handled, return the job to handle it
                 job->state = RUNNING;
-                pthread_mutex_unlock(&thread_pool->jobs->mutex);
                 // TODO: keep iterating and respond allowed resolved promises
                 return job;
             case RESOLVED:
@@ -236,6 +243,7 @@ void* run_thread(void* args) {
         if (session_node == NULL) {
             // Session is disconnected
             job->state = RESOLVED;
+            pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
             pthread_cond_signal(&sys->thread_pool->jobs_updated);
             continue;
         }
@@ -250,6 +258,7 @@ void* run_thread(void* args) {
                 pthread_mutex_unlock(&user->mutex);
                 // Notify the thread pool of the user mutex being unlocked
                 job->state = RESOLVED;
+                pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
                 pthread_cond_signal(&sys->thread_pool->jobs_updated);
             }
             // If the user cannot be locked, find the next job to do
@@ -259,6 +268,7 @@ void* run_thread(void* args) {
             handle_rpc(job->cmd, session, sys, &job->ret_val);
             // Notify the thread pool of the user mutex being unlocked
             job->state = RESOLVED;
+            pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
             pthread_cond_signal(&sys->thread_pool->jobs_updated);
         }
     }
@@ -272,6 +282,7 @@ void* run_disconnection(void* args) {
         if (session_node == NULL) {
             // Session is already disconnected
             job->state = RESOLVED;
+            pthread_mutex_unlock(&sys->disconnection_timeout->jobs->mutex);
             pthread_cond_signal(&sys->disconnection_timeout->jobs_updated);
             continue;
         }
@@ -297,12 +308,14 @@ void* run_disconnection(void* args) {
             // Already unregistered by another path
             pthread_mutex_unlock(&user->mutex);
             job->state = RESOLVED;
+            pthread_mutex_unlock(&sys->disconnection_timeout->jobs->mutex);
             pthread_cond_signal(&sys->disconnection_timeout->jobs_updated);
             continue;
         }
         struct session* valid_session = check_node->data;
         struct user* valid_user = get_session_user(sys, valid_session);
         unregister_session(valid_session, sys, false);
+        pthread_mutex_unlock(&sys->disconnection_timeout->jobs->mutex);
         pthread_mutex_unlock(&valid_user->sessions->mutex);
         pthread_mutex_unlock(&user->mutex);
 

@@ -67,6 +67,11 @@ void shutdown(struct system* sys) {
     if (sys == NULL) {
         return;
     }
+
+    // Stop all threads
+    destroy_thread_pool(sys->thread_pool);
+    destroy_thread_pool(sys->disconnection_timeout);
+
     // Clean up data storage and system
     foreach(sys->users, free_user, true);
     foreach(sys->canvases, free_canvases, true);
@@ -76,6 +81,16 @@ void shutdown(struct system* sys) {
     free_list(sys->canvases);
     free_list(sys->sprites);
 
+    if (pthread_mutex_trylock(&sys->canvas_id_mutex) == 0) {
+        pthread_mutex_unlock(&sys->canvas_id_mutex);
+    }
+    if (pthread_mutex_trylock(&sys->sprite_id_mutex) == 0) {
+        pthread_mutex_unlock(&sys->sprite_id_mutex);
+    }
+    if (pthread_mutex_trylock(&sys->placement_id_mutex) == 0) {
+        pthread_mutex_unlock(&sys->placement_id_mutex);
+    }
+
     pthread_mutex_destroy(&sys->canvas_id_mutex);
     pthread_mutex_destroy(&sys->sprite_id_mutex);
     pthread_mutex_destroy(&sys->placement_id_mutex);
@@ -83,9 +98,6 @@ void shutdown(struct system* sys) {
     if (sys->epoll_fd != -1) {
         close(sys->epoll_fd);
     }
-
-    destroy_thread_pool(sys->thread_pool);
-    destroy_thread_pool(sys->disconnection_timeout);
 
     free(sys);
 }

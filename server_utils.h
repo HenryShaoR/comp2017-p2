@@ -27,14 +27,12 @@ int append(struct linked_list* list, void* new_data, bool lock);
 void remove_node(struct linked_list* list, struct node* node, bool lock);
 void remove_node_no_free(struct linked_list* list, struct node* node,
     bool lock);
-struct node* get(cmp fn, struct linked_list* list, const void* id, bool lock);
-struct node* get_placement(struct linked_list* canvases,
-    const size_t* id, bool lock);
+struct node* get(cmp fn, struct linked_list* list, const void* id);
+struct node* get_placement(struct linked_list* canvases, const size_t* id);
 struct node* get_session(struct system* sys, const pid_t* pid);
 struct user* get_session_user(struct system* sys, struct session* session);
-struct node* get_head(struct linked_list* list, bool lock);
-struct node* dequeue(struct linked_list* list, bool lock);
-struct session* find_session_by_pid(struct system* sys, pid_t pid);
+struct node* get_head(struct linked_list* list);
+struct node* dequeue(struct linked_list* list);
 void foreach(struct linked_list* list, operation fn, bool lock);
 void free_list(struct linked_list* list);
 
