@@ -250,18 +250,24 @@ void* run_thread(void* args) {
         struct session* session = session_node->data;
         struct user* user = get_session_user(sys, session);
         pthread_mutex_unlock(&user->sessions->mutex);
+
+        // jobs will not be updated/used when it is RUNNING
+        pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
+
         // Lock in the user and handle the job
         if (job->cmd != NULL && strcmp(job->cmd, "Disconnect") == 0) {
             // Disconnection requires the user to be locked
             if (pthread_mutex_trylock(&user->mutex) == 0) {
                 handle_rpc(job->cmd, session, sys, &job->ret_val);
                 pthread_mutex_unlock(&user->mutex);
-                // Notify the thread pool of the user mutex being unlocked
+
+                pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
                 job->state = RESOLVED;
                 pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
+
                 pthread_cond_signal(&sys->thread_pool->jobs_updated);
             } else {
-                // If the user cannot be locked, find the next job to do
+                pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
                 job->state = PENDING;
                 pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
                 // Small sleep to avoid busy-waiting (livelock)
@@ -270,9 +276,11 @@ void* run_thread(void* args) {
         } else {
             // Other commands from the same users can run in parallel
             handle_rpc(job->cmd, session, sys, &job->ret_val);
-            // Notify the thread pool of the user mutex being unlocked
+
+            pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
             job->state = RESOLVED;
             pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
+
             pthread_cond_signal(&sys->thread_pool->jobs_updated);
         }
     }
