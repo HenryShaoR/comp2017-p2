@@ -192,7 +192,8 @@ int main(int argc, char** argv, char** envp) {
                         bool valid_rpc = false;
                         for (int i = 0; i < HANDLERS_COUNT; i++) {
                             if (strncmp(HANDLERS[i].name, line,
-                                HANDLERS[i].len) == 0) {
+                                HANDLERS[i].len) == 0 &&
+                                strlen(HANDLERS[i].name) <= strlen(line)) {
                                 // Display Not logged in for valid RPC command
                                 valid_rpc = true;
                                 printf("Not logged in\n");
