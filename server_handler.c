@@ -336,7 +336,7 @@ void unregister_terminated_sessions(struct system* sys) {
 
 void process_messages(pid_t pid, struct system* sys) {
     struct node* session_node = get_session(sys, &pid);
-    if (session_node == NULL || session_node->data == NULL) {
+    if (session_node == NULL) {
         return;
     }
     struct session* session = session_node->data;

@@ -260,9 +260,13 @@ void* run_thread(void* args) {
                 job->state = RESOLVED;
                 pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
                 pthread_cond_signal(&sys->thread_pool->jobs_updated);
+            } else {
+                // If the user cannot be locked, find the next job to do
+                job->state = PENDING;
+                pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
+                // Small sleep to avoid busy-waiting (livelock)
+                usleep(100);
             }
-            // If the user cannot be locked, find the next job to do
-            job->state = PENDING;
         } else {
             // Other commands from the same users can run in parallel
             handle_rpc(job->cmd, session, sys, &job->ret_val);
