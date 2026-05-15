@@ -8,7 +8,9 @@
 #include <sys/stat.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/epoll.h>
 
+#include "server_client_manager.h"
 #include "server_shutdown.h"
 #include "server_type.h"
 #include "server_utils.h"
@@ -17,6 +19,7 @@
 
 int fds[2];
 
+// Initialisation
 
 static void on_sigusr1(int sig, siginfo_t* info, void* ptr) {
     (void) sig;
@@ -204,6 +207,70 @@ struct system* init(size_t pool_size) {
     start_thread_pool(sys->disconnection_timeout, run_disconnection, sys);
 
     return sys;
+}
+
+// Main loop
+
+void start(struct system* sys, int conn_fd) {
+    // Create the epoll to monitor client connections and commands
+    int epoll_fd = epoll_create1(EPOLL_CLOEXEC);
+    if (epoll_fd == -1) {
+        perror("epoll_create1");
+        return;
+    }
+    sys->epoll_fd = epoll_fd;
+
+    struct epoll_event ev = {
+        .events = EPOLLIN,
+        .data.u64 = 0,  // 0: connection pipe; otherwise: pid
+    };
+
+    if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, conn_fd, &ev) == -1) {
+        // Fail to add the connection pipe fd into the epoll
+        perror("epoll_ctl ADD conn_fd");
+        close(epoll_fd);
+        return;
+    }
+
+    struct epoll_event events[EPOLL_MAX_EVENTS];
+    time_t last_handshake = time(NULL);
+    while (1) {
+        // Wait for any new connections/commands
+        // Timeout to check if a client terminates ungracefully.
+        int n = epoll_wait(epoll_fd, events, EPOLL_MAX_EVENTS,
+            HANDSHAKE_INTERVAL * 1000);
+        if (n == -1) {
+            if (errno == EINTR) {
+                continue;
+            }
+            // epoll_wait fails
+            perror("epoll_wait");
+            break;
+        }
+
+        // Handle new messages
+        for (int i = 0; i < n; i++) {
+            if (events[i].data.u64 == 0) {
+                // Handle new connection
+                register_session(sys, conn_fd);
+            } else {
+                // Handle new command
+                pid_t pid = (pid_t) events[i].data.u64;
+                process_messages(pid, sys);
+            }
+        }
+
+        // Handshake with the client to ensure connection is still alive
+        time_t now = time(NULL);
+        // Handshake only once per interval to ensure no overhead to the client
+        if (now - last_handshake >= HANDSHAKE_INTERVAL) {
+            unregister_terminated_sessions(sys);
+            last_handshake = now;
+        }
+    }
+    // Failure occurred
+    close(epoll_fd);
+    sys->epoll_fd = -1;
 }
 
 int main(int argc, char** argv, char** envp) {

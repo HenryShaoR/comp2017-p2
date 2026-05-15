@@ -6,6 +6,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "server_client_manager.h"
 #include "server_handler.h"
 #include "server_type.h"
 #include "server_utils.h"
