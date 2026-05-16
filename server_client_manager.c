@@ -267,7 +267,7 @@ void add_disconnect_job(struct system* sys, pid_t pid) {
         return;
     }
     strcpy(cmd, "Disconnect");
-    add_job(sys->thread_pool, pid, cmd);
+    add_job(sys, sys->thread_pool, pid, cmd);
 }
 
 void unregister_terminated_sessions(struct system* sys) {
@@ -361,7 +361,7 @@ void process_messages(pid_t pid, struct system* sys) {
     while (cmd != NULL) {
         // Process one command at each time
         pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-        if (add_job(sys->thread_pool, pid, cmd) == -3) {
+        if (add_job(sys, sys->thread_pool, pid, cmd) == -3) {
             pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
             perror("add_job");
             return;

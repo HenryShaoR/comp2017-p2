@@ -77,6 +77,9 @@ struct id_wrapper {
 enum promise_state {
     PENDING,
     RUNNING,
+    PRIORITY_PENDING,
+    PRIORITY_RUNNING,
+    EFFECTIVE,
     DEFERRED,
     RESOLVED,
 };
@@ -87,10 +90,11 @@ struct promise {
     char* ret_val;                          // heap, Nullable
     struct timespec timestamp;
     enum promise_state state;
-    size_t deferred_canvas_id;
+    size_t canvas_id;                       // 0: Invalid/not canvas-related
     // State transitions:
     // PENDING -> RUNNING -> DEFERRED (blocked by barrier) -> RESOLVED
     // or PENDING -> RUNNING -> RESOLVED
+    // or PENDING -> RUNNING -> PRIORITY (barrier called after) -> RESOLVED
 };
 
 struct disconnection_promise {

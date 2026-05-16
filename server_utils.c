@@ -444,6 +444,27 @@ int parse_bool(const char* str, bool* ret) {
 
 // Barrier
 
+void undo_defer(struct system* sys, size_t canvas_id) {
+    // thread_pool->jobs->mutex must be locked
+    int updated = 0;
+    struct node* curr = sys->thread_pool->jobs->head;
+    while (curr != NULL) {
+        struct promise* curr_job = curr->data;
+        if (curr_job->canvas_id == canvas_id &&
+            curr_job->state == DEFERRED) {
+
+            curr_job->state = PENDING;
+            updated++;
+            }
+        curr = curr->next;
+    }
+    if (updated > 1) {
+        pthread_cond_broadcast(&sys->thread_pool->jobs_updated);
+    } else if (updated == 1) {
+        pthread_cond_signal(&sys->thread_pool->jobs_updated);
+    }
+}
+
 bool remove_barrier_jobs(struct system* sys, struct canvas_wrapper* canvas,
     pid_t exclude_pid) {
 
@@ -501,7 +522,7 @@ bool remove_barrier_jobs(struct system* sys, struct canvas_wrapper* canvas,
     struct node* curr = sys->thread_pool->jobs->head;
     while (curr != NULL) {
         struct promise* job = curr->data;
-        if (job->state == DEFERRED && job->deferred_canvas_id == canvas->id) {
+        if (job->state == EFFECTIVE && job->canvas_id == canvas->id) {
             size_t pid_key = (size_t) job->pid;
             struct node* issued_node =
                 get(id_wrapper_node, canvas->barrier_issued, &pid_key);
@@ -511,14 +532,14 @@ bool remove_barrier_jobs(struct system* sys, struct canvas_wrapper* canvas,
                 job->ret_val = NULL;
                 asprintf(&job->ret_val, "0\n");
                 job->state = RESOLVED;
-                job->deferred_canvas_id = 0;
+                job->canvas_id = 0;
 
                 free(issued_node->data);
                 remove_node(canvas->barrier_issued, issued_node, false);
             } else {
                 // Set the later barriers to pending
                 job->state = PENDING;
-                job->deferred_canvas_id = 0;
+                job->canvas_id = 0;
             }
         }
         curr = curr->next;
@@ -531,6 +552,7 @@ bool remove_barrier_jobs(struct system* sys, struct canvas_wrapper* canvas,
         remove_node(canvas->barrier_issued, head, false);
     }
 
+    undo_defer(sys, canvas->id);
     return true;
 }
 
@@ -545,7 +567,7 @@ void remove_pid_barrier(struct system* sys, pid_t pid) {
     while (curr != NULL) {
         struct node* next = curr->next;
         struct promise* job = curr->data;
-        if (job->pid == pid && job->state == DEFERRED) {
+        if (job->pid == pid && job->state == EFFECTIVE) {
             free(job->cmd);
             free(job->ret_val);
             free(job);
