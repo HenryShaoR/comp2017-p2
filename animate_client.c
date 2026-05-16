@@ -84,9 +84,9 @@ int main(int argc, char** argv, char** envp) {
     }
 
     const struct {
-        char* match;
+        char* code;
         char* output;
-    } MAP [RES_COUNT] = {
+    } RET [RES_COUNT] = {
         {"-1",     "RPC Failed"},
         {"-2",     "Value error"},
         {"-3",     "Internal error"},
@@ -245,8 +245,8 @@ int main(int argc, char** argv, char** envp) {
                             // Error logging in
                             bool printed = false;
                             for (int i = 0; i < RES_COUNT; i++) {
-                                if (strcmp(response, MAP[i].match) == 0) {
-                                    printf("%s\n", MAP[i].output);
+                                if (strcmp(response, RET[i].code) == 0) {
+                                    printf("%s\n", RET[i].output);
                                     fflush(stdout);
                                     printed = true;
                                     break;
@@ -269,8 +269,8 @@ int main(int argc, char** argv, char** envp) {
                         // Handling other RPC returns
                         bool printed = false;
                         for (int i = 0; i < RES_COUNT; i++) {
-                            if (strcmp(response, MAP[i].match) == 0) {
-                                printf("%s\n", MAP[i].output);
+                            if (strcmp(response, RET[i].code) == 0) {
+                                printf("%s\n", RET[i].output);
                                 fflush(stdout);
                                 printed = true;
                                 break;
