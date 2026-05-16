@@ -45,13 +45,15 @@ void free_placement(struct node* placement_node) {
 
 void free_canvases(struct node* canvas_node) {
     struct canvas_wrapper* canvas = canvas_node->data;
-    struct linked_list* placements = canvas->placements;
 
-    foreach(placements, free_placement, true);
-    free_list(placements);
+    foreach(canvas->placements, free_placement, true);
+    free_list(canvas->placements);
 
     foreach(canvas->editor_id, free_id_wrapper, true);
     free_list(canvas->editor_id);
+
+    foreach(canvas->barrier_issued, free_id_wrapper, true);
+    free_list(canvas->barrier_issued);
 
     animate_destroy_canvas(canvas->obj);
     free(canvas);

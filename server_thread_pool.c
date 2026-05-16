@@ -92,6 +92,7 @@ int add_job(struct thread_pool* thread_pool, pid_t pid, const char* cmd) {
     job->ret_val = NULL;
     clock_gettime(CLOCK_MONOTONIC, &job->timestamp);
     job->state = PENDING;
+    job->deferred_canvas_id = 0;
 
     if (append(thread_pool->jobs, job, false) != 0) {
         free(job);
@@ -117,6 +118,7 @@ int add_disconnection(struct thread_pool* thread_pool, pid_t pid) {
     job->ret_val = NULL;
     clock_gettime(CLOCK_MONOTONIC, &job->timestamp);
     job->state = PENDING;
+    job->deferred_canvas_id = 0;
 
     if (append(thread_pool->jobs, job, true) != 0) {
         return -3;
@@ -333,11 +335,13 @@ void* run_thread(void* args) {
         if (job->cmd != NULL && strcmp(job->cmd, "Disconnect") == 0) {
             // Disconnection requires the user to be locked
             if (pthread_mutex_trylock(&user->mutex) == 0) {
-                handle_rpc(job->cmd, session, sys, &job->ret_val);
+                handle_rpc(sys, session, job);
                 pthread_mutex_unlock(&user->mutex);
 
                 pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-                job->state = RESOLVED;
+                if (job->state != DEFERRED) {
+                    job->state = RESOLVED;
+                }
                 pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
 
                 pthread_cond_signal(&sys->thread_pool->jobs_updated);
@@ -350,13 +354,15 @@ void* run_thread(void* args) {
             }
         } else {
             // Other commands from the same users can run in parallel
-            handle_rpc(job->cmd, session, sys, &job->ret_val);
+            handle_rpc(sys, session, job);
 
             pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-            job->state = RESOLVED;
+            if (job->state != DEFERRED) {
+                job->state = RESOLVED;
+            }
             pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
 
-            pthread_cond_signal(&sys->thread_pool->jobs_updated);
+            pthread_cond_broadcast(&sys->thread_pool->jobs_updated);
         }
     }
 }

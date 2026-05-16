@@ -5,9 +5,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
+#include <stdio.h>
 
 #include <animate/animate.h>
 
+#include "server_access_check.h"
 #include "server_type.h"
 
 // Linked List Utils
@@ -438,4 +440,134 @@ int parse_bool(const char* str, bool* ret) {
         return 0;
     }
     return -2;
+}
+
+// Barrier
+
+bool remove_barrier_jobs(struct system* sys, struct canvas_wrapper* canvas,
+    pid_t exclude_pid) {
+
+    // sys->thread_pool->jobs->mutex must be locked
+    // sys->canvases->mutex must be locked
+
+    if (canvas->barrier_issued->size == 0) {
+        // No outstanding barriers
+        return false;
+    }
+
+    // Calculate the number of sessions that have access to the canvas
+    size_t sessions_count = 0;
+
+    struct node* user_node = sys->users->head;
+    while (user_node != NULL) {
+        struct user* user = user_node->data;
+        // Skip the placeholder for not-logged-in sessions.
+        if (user->username == NULL) {
+            user_node = user_node->next;
+            continue;
+        }
+
+        if (canvas_permission(canvas, user)) {
+            // The current user has permission to the canvas
+            // Add number of sessions he/she has
+            pthread_mutex_lock(&user->sessions->mutex);
+            if (exclude_pid == 0) {
+                // Add all sessions if no need to exclude
+                sessions_count += user->sessions->size;
+            } else {
+                // Add all sessions besides the excluded one
+                struct node* s_node = user->sessions->head;
+                while (s_node != NULL) {
+                    struct session* sess = s_node->data;
+                    if (sess->pid != exclude_pid) {
+                        sessions_count++;
+                    }
+                    s_node = s_node->next;
+                }
+            }
+            pthread_mutex_unlock(&user->sessions->mutex);
+        }
+        // Examine the next user
+        user_node = user_node->next;
+    }
+
+    // Check the number of barriers against the total number of processes
+    if (canvas->barrier_issued->size < sessions_count) {
+        // Not enough barrier issued, cannot remove the barrier
+        return false;
+    }
+
+    // Resolve barriers
+    struct node* curr = sys->thread_pool->jobs->head;
+    while (curr != NULL) {
+        struct promise* job = curr->data;
+        // Found the barrier job
+        if (job->state == DEFERRED && job->deferred_canvas_id == canvas->id) {
+            free(job->ret_val);
+            job->ret_val = NULL;
+            asprintf(&job->ret_val, "0\n");
+            job->state = RESOLVED;
+            job->deferred_canvas_id = 0;
+        }
+        curr = curr->next;
+    }
+
+    // Remove barriers from the canvas
+    while (canvas->barrier_issued->head != NULL) {
+        struct node* head = canvas->barrier_issued->head;
+        free(head->data);
+        remove_node(canvas->barrier_issued, head, false);
+    }
+
+    return true;
+}
+
+
+void remove_pid_barrier(struct system* sys, pid_t pid) {
+    // thread_pool->jobs->mutex must be locked
+
+    pthread_mutex_lock(&sys->canvases->mutex);
+
+    // Cancel deferred jobs
+    struct node* curr = sys->thread_pool->jobs->head;
+    while (curr != NULL) {
+        struct node* next = curr->next;
+        struct promise* job = curr->data;
+        if (job->pid == pid && job->state == DEFERRED) {
+            free(job->cmd);
+            free(job->ret_val);
+            free(job);
+            remove_node(sys->thread_pool->jobs, curr, false);
+            // break;
+        }
+        curr = next;
+    }
+
+    // Remove the pid from barrier_issued list
+    bool released = false;
+    size_t pid_id = (size_t) pid;
+    struct node* canvas_node = sys->canvases->head;
+    while (canvas_node != NULL) {
+        struct canvas_wrapper* canvas = canvas_node->data;
+
+        struct node* barrier_node =
+            get(id_wrapper_node, canvas->barrier_issued, &pid_id);
+        if (barrier_node != NULL) {
+            free(barrier_node->data);
+            remove_node(canvas->barrier_issued, barrier_node, false);
+        }
+
+        // Remove the barrier if the client was the last one to issue
+        if (remove_barrier_jobs(sys, canvas, pid)) {
+            released = true;
+        }
+
+        canvas_node = canvas_node->next;
+    }
+
+    pthread_mutex_unlock(&sys->canvases->mutex);
+
+    if (released) {
+        pthread_cond_broadcast(&sys->thread_pool->jobs_updated);
+    }
 }

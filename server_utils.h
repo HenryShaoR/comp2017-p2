@@ -54,4 +54,9 @@ int parse_size_t(const char* str, size_t* ret);
 int parse_ssize_t(const char* str, ssize_t* ret);
 int parse_bool(const char* str, bool* ret);
 
+// Barrier
+bool remove_barrier_jobs(struct system* sys, struct canvas_wrapper* canvas,
+    pid_t exclude_pid);
+void remove_pid_barrier(struct system* sys, pid_t pid);
+
 #endif //SERVER_UTILS_H

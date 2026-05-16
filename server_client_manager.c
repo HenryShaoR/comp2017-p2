@@ -13,6 +13,7 @@
 
 #include <animate/animate.h>
 
+#include "server_handler.h"
 #include "server_shutdown.h"
 #include "server_utils.h"
 #include "server_thread_pool.h"
@@ -173,6 +174,10 @@ void unregister_user(struct user* user, struct system* sys) {
             // Remove all editors
             foreach(canvas->editor_id, free_id_wrapper, true);
             free_list(canvas->editor_id);
+            // Drop any stale barrier arrival entries (no participant remains
+            // to ever issue a barrier on this canvas)
+            foreach(canvas->barrier_issued, free_id_wrapper, true);
+            free_list(canvas->barrier_issued);
             // Destroy and remove the canvas node
             animate_destroy_canvas(canvas->obj);
             remove_node(sys->canvases, curr_canvas, false);
@@ -266,12 +271,16 @@ void add_disconnect_job(struct system* sys, pid_t pid) {
 }
 
 void unregister_terminated_sessions(struct system* sys) {
+    // Collect pids whose client process is no longer alive.
+    struct linked_list* dead_pids = new_list();
+    if (dead_pids == NULL) {
+        return;
+    }
+
     struct node* curr_user = sys->users->head;
     while (curr_user != NULL) {
         // Iterate through all users
         struct user* user = curr_user->data;
-
-        pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
         pthread_mutex_lock(&user->sessions->mutex);
 
         struct node* curr_session = user->sessions->head;
@@ -281,17 +290,36 @@ void unregister_terminated_sessions(struct system* sys) {
             pid_t pid = session->pid;
 
             if (kill(pid, 0) == -1 && errno == ESRCH) {
-                // If sending signal fails (client disconnects abnormally)
-                add_disconnect_job(sys, pid);
+                struct id_wrapper* id_wrapper =
+                    malloc(sizeof(struct id_wrapper));
+                if (id_wrapper != NULL) {
+                    id_wrapper->id = (size_t) pid;
+                    if (append(dead_pids, id_wrapper, false) != 0) {
+                        free(id_wrapper);
+                    }
+                }
             }
             curr_session = next_session;
         }
 
         pthread_mutex_unlock(&user->sessions->mutex);
-        pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
-
         curr_user = curr_user->next;
     }
+
+    // Release barriers of each dead pid.
+    pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
+    struct node* curr_dead_pid = dead_pids->head;
+    while (curr_dead_pid != NULL) {
+        struct id_wrapper* id_wrapper = curr_dead_pid->data;
+        pid_t pid = (pid_t) id_wrapper->id;
+        remove_pid_barrier(sys, pid);
+        add_disconnect_job(sys, pid);
+        curr_dead_pid = curr_dead_pid->next;
+    }
+    pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
+
+    foreach(dead_pids, free_id_wrapper, false);
+    free_list(dead_pids);
 }
 
 void process_messages(pid_t pid, struct system* sys) {

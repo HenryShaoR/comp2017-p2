@@ -16,6 +16,11 @@
 
 typedef void* (*resolve_promise) (void* arg);
 
+// Per-worker thread pointer to the promise currently being executed. Set by
+// run_thread before invoking handle_rpc; lets handlers (notably barrier)
+// inspect or mutate their own promise (e.g. mark it DEFERRED).
+extern __thread struct promise* current_promise;
+
 struct thread_pool* init_thread_pool(size_t size);
 void start_thread_pool(struct thread_pool* thread_pool, resolve_promise fn,
     struct system* sys);

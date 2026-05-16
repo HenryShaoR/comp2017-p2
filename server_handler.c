@@ -15,6 +15,7 @@
 #include "server_access_check.h"
 #include "server_client_manager.h"
 #include "server_shutdown.h"
+#include "server_thread_pool.h"
 #include "server_type.h"
 #include "server_utils.h"
 
@@ -41,19 +42,31 @@ const struct handler HANDLERS[HANDLERS_COUNT] = {
 
 // Entry point
 
-void handle_rpc(const char* cmd, struct session* session, struct system* sys,
-    char** ret_val) {
+void handle_rpc(struct system* sys, struct session* session,
+    struct promise* job) {
 
-    char** args = malloc(sizeof(char*) * MAX_SPLIT);
-    if (args == NULL) {
-        asprintf(ret_val, "-3\n");
+    if (job == NULL) {
         return;
     }
 
-    int split_count = split(cmd, args);
+    if (sys == NULL || session == NULL) {
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-3\n");
+        return;
+    }
+
+    char** args = malloc(sizeof(char*) * MAX_SPLIT);
+    if (args == NULL) {
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-3\n");
+        return;
+    }
+
+    int split_count = split(job->cmd, args);
     if (split_count == -3 || split_count == 0) {
         free(args);
-        asprintf(ret_val, "-3\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-3\n");
         return;
     }
 
@@ -62,7 +75,8 @@ void handle_rpc(const char* cmd, struct session* session, struct system* sys,
             if (split_count != HANDLERS[i].argc) {
                 free_str_arr(args, split_count);
                 free(args);
-                asprintf(ret_val, "-1\n");
+                free(job->ret_val);
+                asprintf(&job->ret_val, "-1\n");
                 return;
             }
             if ((strcmp(args[0], "Login") != 0) &&
@@ -71,10 +85,11 @@ void handle_rpc(const char* cmd, struct session* session, struct system* sys,
                 // user performs operation before log in
                 free_str_arr(args, split_count);
                 free(args);
-                asprintf(ret_val, "Not logged in\n");
+                free(job->ret_val);
+                asprintf(&job->ret_val, "Not logged in\n");
                 return;
             }
-            HANDLERS[i].handle(args, session, sys, ret_val);
+            HANDLERS[i].handle(args, sys, session, job);
             free_str_arr(args, split_count);
             free(args);
             return;
@@ -82,13 +97,14 @@ void handle_rpc(const char* cmd, struct session* session, struct system* sys,
     }
     free_str_arr(args, split_count);
     free(args);
-    asprintf(ret_val, "-1\n");
+    free(job->ret_val);
+    asprintf(&job->ret_val, "-1\n");
 }
 
 // Handlers
 
-void create_canvas(char** args, struct session* session,
-    struct system* sys, char** ret_val) {
+void create_canvas(char** args, struct system* sys, 
+    struct session* session, struct promise* job) {
 
     size_t height = 0;
     size_t width = 0;
@@ -99,20 +115,23 @@ void create_canvas(char** args, struct session* session,
     int err3 = parse_color_t(args[3], &bg_color);
 
     if (err1 != 0 || err2 != 0 || err3 != 0) {
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
     if (height == 0 || width == 0) {
         // Does not allow canvas with 0px height and/or width
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
     struct canvas* canvas = animate_create_canvas(height, width, bg_color);
 
     if (canvas == NULL) {
-        asprintf(ret_val, "0 0\n");  // Invalid handle
+        free(job->ret_val);
+        asprintf(&job->ret_val, "0 0\n");  // Invalid handle
         return;
     }
 
@@ -120,13 +139,17 @@ void create_canvas(char** args, struct session* session,
         malloc(sizeof(struct canvas_wrapper));
     struct linked_list* editors = new_list();
     struct linked_list* placements = new_list();
+    struct linked_list* barrier_issued = new_list();
 
-    if (canvas_wrapper == NULL || editors == NULL || placements == NULL) {
+    if (canvas_wrapper == NULL || editors == NULL || placements == NULL ||
+        barrier_issued == NULL) {
         animate_destroy_canvas(canvas);
         free(canvas_wrapper);
-        free(editors);
-        free(placements);
-        asprintf(ret_val, "-3\n");
+        free_list(editors);
+        free_list(placements);
+        free_list(barrier_issued);
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-3\n");
         return;
     }
 
@@ -138,31 +161,37 @@ void create_canvas(char** args, struct session* session,
     canvas_wrapper->owner_id = session->user->id;
     canvas_wrapper->editor_id = editors;
     canvas_wrapper->placements = placements;
+    canvas_wrapper->barrier_issued = barrier_issued;
 
     (sys->canvas_id)++;
     pthread_mutex_unlock(&sys->canvas_id_mutex);
 
     if (append(sys->canvases, canvas_wrapper, true) != 0) {
         animate_destroy_canvas(canvas);
-        free(editors);
-        free(placements);
+        free_list(editors);
+        free_list(placements);
+        free_list(barrier_issued);
         free(canvas_wrapper);
-        asprintf(ret_val, "-3\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-3\n");
         return;
     }
 
-    asprintf(ret_val, "0 %llu\n", (unsigned long long) canvas_wrapper->id);
+    free(job->ret_val);
+    asprintf(&job->ret_val, "0 %llu\n", 
+        (unsigned long long) canvas_wrapper->id);
 }
 
-void destroy_canvas(char** args, struct session* session,
-    struct system* sys, char** ret_val) {
+void destroy_canvas(char** args, struct system* sys, 
+    struct session* session, struct promise* job) {
 
     size_t canvas_id = 0;
 
     int err = parse_size_t(args[1], &canvas_id);
 
     if (err != 0) {
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -173,7 +202,8 @@ void destroy_canvas(char** args, struct session* session,
 
     if (canvas_node == NULL) {
         pthread_mutex_unlock(&sys->canvases->mutex);
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -183,7 +213,8 @@ void destroy_canvas(char** args, struct session* session,
         // Assume everyone has access can delete the canvas.
         // No permission
         pthread_mutex_unlock(&sys->canvases->mutex);
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -193,7 +224,8 @@ void destroy_canvas(char** args, struct session* session,
     if (active_usage > 1) {
         // Other users are still using
         pthread_mutex_unlock(&sys->canvases->mutex);
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -205,6 +237,11 @@ void destroy_canvas(char** args, struct session* session,
     foreach(canvas->editor_id, free_id_wrapper, true);
     free_list(canvas->editor_id);
 
+    // Destroy the barrier arrival list (active_usage <= 1 guarantees no
+    // DEFERRED barriers from other sessions can be parked here)
+    foreach(canvas->barrier_issued, free_id_wrapper, true);
+    free_list(canvas->barrier_issued);
+
     // Destroy the canvas object and wrapper and remove from the list
     animate_destroy_canvas(canvas->obj);
     remove_node(sys->canvases, canvas_node, false);
@@ -213,18 +250,20 @@ void destroy_canvas(char** args, struct session* session,
     // Unlock the mutex
     pthread_mutex_unlock(&sys->canvases->mutex);
 
-    asprintf(ret_val, "0\n");
+    free(job->ret_val);
+    asprintf(&job->ret_val, "0\n");
 }
 
-void create_sprite(char** args, struct session* session,
-    struct system* sys, char** ret_val) {
+void create_sprite(char** args, struct system* sys, 
+    struct session* session, struct promise* job) {
 
     char* filepath = args[1];
 
     struct sprite* sprite = animate_create_sprite(filepath);
 
     if (sprite == NULL) {
-        asprintf(ret_val, "0 0\n");  // Invalid handle
+        free(job->ret_val);
+        asprintf(&job->ret_val, "0 0\n");  // Invalid handle
         return;
     }
 
@@ -233,7 +272,8 @@ void create_sprite(char** args, struct session* session,
 
     if (sprite_wrapper == NULL) {
         animate_destroy_sprite(sprite);
-        asprintf(ret_val, "-3\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-3\n");
         return;
     }
 
@@ -248,15 +288,17 @@ void create_sprite(char** args, struct session* session,
     if (append(sys->sprites, sprite_wrapper, true) != 0) {
         animate_destroy_sprite(sprite);
         free(sprite_wrapper);
-        asprintf(ret_val, "-3\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-3\n");
         return;
     }
 
-    asprintf(ret_val, "0 %llu\n", (unsigned long long) sprite_wrapper->id);
+    asprintf(&job->ret_val, "0 %llu\n", 
+        (unsigned long long) sprite_wrapper->id);
 }
 
-void create_rectangle(char** args, struct session* session,
-    struct system* sys, char** ret_val) {
+void create_rectangle(char** args, struct system* sys, 
+    struct session* session, struct promise* job) {
 
     size_t width = 0;
     size_t height = 0;
@@ -269,14 +311,16 @@ void create_rectangle(char** args, struct session* session,
     int err4 = parse_bool(args[4], &filled);
 
     if (err1 != 0 || err2 != 0 || err3 != 0 || err4 != 0) {
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
     struct sprite* sprite = animate_create_rectangle(width, height, c, filled);
 
     if (sprite == NULL) {
-        asprintf(ret_val, "0 0\n");  // Invalid handle
+        free(job->ret_val);
+        asprintf(&job->ret_val, "0 0\n");  // Invalid handle
         return;
     }
 
@@ -285,7 +329,8 @@ void create_rectangle(char** args, struct session* session,
 
     if (sprite_wrapper == NULL) {
         animate_destroy_sprite(sprite);
-        asprintf(ret_val, "-3\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-3\n");
         return;
     }
 
@@ -300,14 +345,18 @@ void create_rectangle(char** args, struct session* session,
     if (append(sys->sprites, sprite_wrapper, true) != 0) {
         animate_destroy_sprite(sprite);
         free(sprite_wrapper);
-        asprintf(ret_val, "-3\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-3\n");
         return;
     }
-    asprintf(ret_val, "0 %llu\n", (unsigned long long) sprite_wrapper->id);
+
+    free(job->ret_val);
+    asprintf(&job->ret_val, "0 %llu\n",
+        (unsigned long long) sprite_wrapper->id);
 }
 
-void create_circle(char** args, struct session* session,
-    struct system* sys, char** ret_val) {
+void create_circle(char** args, struct system* sys, 
+    struct session* session, struct promise* job) {
 
     size_t radius = 0;
     color_t c = 0;
@@ -318,14 +367,16 @@ void create_circle(char** args, struct session* session,
     int err3 = parse_bool(args[3], &filled);
 
     if (err1 != 0 || err2 != 0 || err3 != 0) {
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
     struct sprite* sprite = animate_create_circle(radius, c, filled);
 
     if (sprite == NULL) {
-        asprintf(ret_val, "0 0\n");  // Invalid handle
+        free(job->ret_val);
+        asprintf(&job->ret_val, "0 0\n");  // Invalid handle
         return;
     }
 
@@ -334,7 +385,8 @@ void create_circle(char** args, struct session* session,
 
     if (sprite_wrapper == NULL) {
         animate_destroy_sprite(sprite);
-        asprintf(ret_val, "-3\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-3\n");
         return;
     }
 
@@ -349,24 +401,26 @@ void create_circle(char** args, struct session* session,
     if (append(sys->sprites, sprite_wrapper, true) != 0) {
         animate_destroy_sprite(sprite);
         free(sprite_wrapper);
-        asprintf(ret_val, "-3\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-3\n");
         return;
     }
 
-    asprintf(ret_val, "0 %llu\n", (unsigned long long) sprite_wrapper->id);
+    free(job->ret_val);
+    asprintf(&job->ret_val, "0 %llu\n",
+        (unsigned long long) sprite_wrapper->id);
 }
 
-void destroy_sprite(char** args, struct session* session,
-    struct system* sys, char** ret_val) {
-
-    (void) session;
+void destroy_sprite(char** args, struct system* sys, 
+    struct session* session, struct promise* job) {
 
     size_t sprite_id = 0;
 
     int err = parse_size_t(args[1], &sprite_id);
 
     if (err != 0) {
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -377,7 +431,8 @@ void destroy_sprite(char** args, struct session* session,
 
     if (sprite_node == NULL) {
         pthread_mutex_unlock(&sys->sprites->mutex);
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -386,14 +441,16 @@ void destroy_sprite(char** args, struct session* session,
     if (!sprite_permission(sprite_wrapper, session->user)) {
         // No permission
         pthread_mutex_unlock(&sys->sprites->mutex);
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
     if (animate_destroy_sprite(sprite_wrapper->obj)) {
         // error
         pthread_mutex_unlock(&sys->sprites->mutex);
-        asprintf(ret_val, "0 1\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "0 1\n");
         return;
     }
     // success
@@ -401,11 +458,12 @@ void destroy_sprite(char** args, struct session* session,
     free(sprite_wrapper);
 
     pthread_mutex_unlock(&sys->sprites->mutex);
-    asprintf(ret_val, "0 0\n");
+    free(job->ret_val);
+    asprintf(&job->ret_val, "0 0\n");
 }
 
-void place_sprite(char** args, struct session* session,
-    struct system* sys, char** ret_val) {
+void place_sprite(char** args, struct system* sys, 
+    struct session* session, struct promise* job) {
 
     size_t canvas_id = 0;
     size_t sprite_id = 0;
@@ -418,7 +476,8 @@ void place_sprite(char** args, struct session* session,
     int err4 = parse_ssize_t(args[4], &y);
 
     if (err1 != 0 || err2 != 0 || err3 != 0 || err4 != 0) {
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -433,7 +492,8 @@ void place_sprite(char** args, struct session* session,
     if (canvas_node == NULL || sprite_node == NULL) {
         pthread_mutex_unlock(&sys->sprites->mutex);
         pthread_mutex_unlock(&sys->canvases->mutex);
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -445,7 +505,8 @@ void place_sprite(char** args, struct session* session,
         // No permission
         pthread_mutex_unlock(&sys->sprites->mutex);
         pthread_mutex_unlock(&sys->canvases->mutex);
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -455,7 +516,8 @@ void place_sprite(char** args, struct session* session,
     if (placement == NULL) {
         pthread_mutex_unlock(&sys->sprites->mutex);
         pthread_mutex_unlock(&sys->canvases->mutex);
-        asprintf(ret_val, "0 0\n");  // Invalid handle
+        free(job->ret_val);
+        asprintf(&job->ret_val, "0 0\n");  // Invalid handle
         return;
     }
 
@@ -466,7 +528,8 @@ void place_sprite(char** args, struct session* session,
         pthread_mutex_unlock(&sys->sprites->mutex);
         pthread_mutex_unlock(&sys->canvases->mutex);
         animate_destroy_placement(placement);
-        asprintf(ret_val, "-3\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-3\n");
         return;
     }
 
@@ -488,24 +551,28 @@ void place_sprite(char** args, struct session* session,
         pthread_mutex_unlock(&sys->canvases->mutex);
         animate_destroy_placement(placement);
         free(placement_wrapper);
-        asprintf(ret_val, "-3\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-3\n");
         return;
     }
 
     pthread_mutex_unlock(&sys->sprites->mutex);
     pthread_mutex_unlock(&sys->canvases->mutex);
-    asprintf(ret_val, "0 %llu\n", (unsigned long long) placement_wrapper->id);
+    free(job->ret_val);
+    asprintf(&job->ret_val, "0 %llu\n",
+        (unsigned long long) placement_wrapper->id);
 }
 
-void placement_up(char** args, struct session* session,
-    struct system* sys, char** ret_val) {
+void placement_up(char** args, struct system* sys, 
+    struct session* session, struct promise* job) {
 
     size_t placement_id = 0;
 
     int err = parse_size_t(args[1], &placement_id);
 
     if (err != 0) {
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -515,7 +582,8 @@ void placement_up(char** args, struct session* session,
 
     if (placement_node == NULL) {
         pthread_mutex_unlock(&sys->canvases->mutex);
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -524,24 +592,27 @@ void placement_up(char** args, struct session* session,
     if (!placement_permission(placement, session->user)) {
         // No permission
         pthread_mutex_unlock(&sys->canvases->mutex);
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
     animate_placement_up(placement->obj);
     pthread_mutex_unlock(&sys->canvases->mutex);
-    asprintf(ret_val, "0\n");
+    free(job->ret_val);
+    asprintf(&job->ret_val, "0\n");
 }
 
-void placement_down(char** args, struct session* session,
-    struct system* sys, char** ret_val) {
+void placement_down(char** args, struct system* sys, 
+    struct session* session, struct promise* job) {
 
     size_t placement_id = 0;
 
     int err = parse_size_t(args[1], &placement_id);
 
     if (err != 0) {
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -551,7 +622,8 @@ void placement_down(char** args, struct session* session,
 
     if (placement_node == NULL) {
         pthread_mutex_unlock(&sys->canvases->mutex);
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -560,24 +632,27 @@ void placement_down(char** args, struct session* session,
     if (!placement_permission(placement, session->user)) {
         // No permission
         pthread_mutex_unlock(&sys->canvases->mutex);
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
     animate_placement_down(placement->obj);
     pthread_mutex_unlock(&sys->canvases->mutex);
-    asprintf(ret_val, "0\n");
+    free(job->ret_val);
+    asprintf(&job->ret_val, "0\n");
 }
 
-void placement_top(char** args, struct session* session,
-    struct system* sys, char** ret_val) {
+void placement_top(char** args, struct system* sys, 
+    struct session* session, struct promise* job) {
 
     size_t placement_id = 0;
 
     int err = parse_size_t(args[1], &placement_id);
 
     if (err != 0) {
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -587,7 +662,8 @@ void placement_top(char** args, struct session* session,
 
     if (placement_node == NULL) {
         pthread_mutex_unlock(&sys->canvases->mutex);
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -596,24 +672,27 @@ void placement_top(char** args, struct session* session,
     if (!placement_permission(placement, session->user)) {
         // No permission
         pthread_mutex_unlock(&sys->canvases->mutex);
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
     animate_placement_top(placement->obj);
     pthread_mutex_unlock(&sys->canvases->mutex);
-    asprintf(ret_val, "0\n");
+    free(job->ret_val);
+    asprintf(&job->ret_val, "0\n");
 }
 
-void placement_bottom(char** args, struct session* session,
-    struct system* sys, char** ret_val) {
+void placement_bottom(char** args, struct system* sys, 
+    struct session* session, struct promise* job) {
 
     size_t placement_id = 0;
 
     int err = parse_size_t(args[1], &placement_id);
 
     if (err != 0) {
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -623,7 +702,8 @@ void placement_bottom(char** args, struct session* session,
 
     if (placement_node == NULL) {
         pthread_mutex_unlock(&sys->canvases->mutex);
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -632,24 +712,27 @@ void placement_bottom(char** args, struct session* session,
     if (!placement_permission(placement, session->user)) {
         // No permission
         pthread_mutex_unlock(&sys->canvases->mutex);
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
     animate_placement_bottom(placement->obj);
     pthread_mutex_unlock(&sys->canvases->mutex);
-    asprintf(ret_val, "0\n");
+    free(job->ret_val);
+    asprintf(&job->ret_val, "0\n");
 }
 
-void destroy_placement(char** args, struct session* session,
-    struct system* sys, char** ret_val) {
+void destroy_placement(char** args, struct system* sys, 
+    struct session* session, struct promise* job) {
 
     size_t placement_id = 0;
 
     int err = parse_size_t(args[1], &placement_id);
 
     if (err != 0) {
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -661,7 +744,8 @@ void destroy_placement(char** args, struct session* session,
     if (placement_node == NULL) {
         pthread_mutex_unlock(&sys->sprites->mutex);
         pthread_mutex_unlock(&sys->canvases->mutex);
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -671,7 +755,8 @@ void destroy_placement(char** args, struct session* session,
         // No permission
         pthread_mutex_unlock(&sys->sprites->mutex);
         pthread_mutex_unlock(&sys->canvases->mutex);
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -683,11 +768,12 @@ void destroy_placement(char** args, struct session* session,
     pthread_mutex_unlock(&sys->sprites->mutex);
     pthread_mutex_unlock(&sys->canvases->mutex);
 
-    asprintf(ret_val, "0\n");
+    free(job->ret_val);
+    asprintf(&job->ret_val, "0\n");
 }
 
-void set_animation_params(char** args, struct session* session,
-    struct system* sys, char** ret_val) {
+void set_animation_params(char** args, struct system* sys, 
+    struct session* session, struct promise* job) {
 
     size_t placement_id = 0;
     ssize_t vx = 0;
@@ -702,7 +788,8 @@ void set_animation_params(char** args, struct session* session,
     int err5 = parse_ssize_t(args[5], &ay);
 
     if (err1 != 0 || err2 != 0 || err3 != 0 || err4 != 0 || err5 != 0) {
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -712,7 +799,8 @@ void set_animation_params(char** args, struct session* session,
 
     if (placement_node == NULL) {
         pthread_mutex_unlock(&sys->canvases->mutex);
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -721,7 +809,8 @@ void set_animation_params(char** args, struct session* session,
     if (!placement_permission(placement, session->user)) {
         // No permission
         pthread_mutex_unlock(&sys->canvases->mutex);
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -729,14 +818,16 @@ void set_animation_params(char** args, struct session* session,
     animate_set_animation_params(placement->obj, vx, vy, ax, ay);
     pthread_mutex_unlock(&sys->canvases->mutex);
 
-    asprintf(ret_val, "0\n");
+    free(job->ret_val);
+    asprintf(&job->ret_val, "0\n");
 }
 
-void login(char** args, struct session* session,
-    struct system* sys, char** ret_val) {
+void login(char** args, struct system* sys, 
+    struct session* session, struct promise* job) {
 
     if (session == NULL) {
-        asprintf(ret_val, "-3\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-3\n");
         return;
     }
 
@@ -749,7 +840,8 @@ void login(char** args, struct session* session,
     if (session_n == NULL) {
         // Already logged in
         pthread_mutex_unlock(&old_user->sessions->mutex);
-        asprintf(ret_val, "-1\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-1\n");
         return;
     }
 
@@ -768,14 +860,16 @@ void login(char** args, struct session* session,
                 strcmp(user->username, old_user->username) == 0) {
                 // Logining in as the same user
                 pthread_mutex_unlock(&old_user->sessions->mutex);
-                asprintf(ret_val, "%lld\n", (long long) user->balance);
+                free(job->ret_val);
+                asprintf(&job->ret_val, "%lld\n", (long long) user->balance);
                 return;
             }
             // Check balance
             if (user->balance <= 0) {
                 // Insufficient balance
                 pthread_mutex_unlock(&old_user->sessions->mutex);
-                asprintf(ret_val, "Reject BALANCE\n");
+                free(job->ret_val);
+                asprintf(&job->ret_val, "Reject BALANCE\n");
                 return;
             }
             // Sufficient balance
@@ -788,26 +882,29 @@ void login(char** args, struct session* session,
             pthread_mutex_unlock(&old_user->sessions->mutex);
             session->user = user;
             append_node(user->sessions, session_n, true);
-            asprintf(ret_val, "%lld\n", (long long) user->balance);
+            free(job->ret_val);
+            asprintf(&job->ret_val, "%lld\n", (long long) user->balance);
             return;
         }
         new_user = new_user->next;
     }
     // User not found
     pthread_mutex_unlock(&old_user->sessions->mutex);
-    asprintf(ret_val, "Reject UNAUTHORISED\n");
+    free(job->ret_val);
+    asprintf(&job->ret_val, "Reject UNAUTHORISED\n");
 }
 
-void disconnect(char** args, struct session* session,
-    struct system* sys, char** ret_val) {
+void disconnect(char** args, struct system* sys, 
+    struct session* session, struct promise* job) {
 
     (void) args;
     unregister_session(session, sys, true);
-    asprintf(ret_val, "0\n");
+    free(job->ret_val);
+    asprintf(&job->ret_val, "0\n");
 }
 
-void generate(char** args, struct session* session,
-    struct system* sys, char** ret_val) {
+void generate(char** args, struct system* sys, 
+    struct session* session, struct promise* job) {
 
     size_t canvas_id = 0;
     char* filename = NULL;
@@ -822,7 +919,8 @@ void generate(char** args, struct session* session,
     int err4 = parse_size_t(args[5], &rate);
 
     if (err1 != 0 || err2 != 0 || err3 != 0 || err4 != 0 || rate == 0) {
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -833,7 +931,8 @@ void generate(char** args, struct session* session,
 
     if (canvas_node == NULL) {
         pthread_mutex_unlock(&sys->canvases->mutex);
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -842,7 +941,8 @@ void generate(char** args, struct session* session,
     if (!canvas_permission(canvas, session->user)) {
         // No permission
         pthread_mutex_unlock(&sys->canvases->mutex);
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -858,7 +958,8 @@ void generate(char** args, struct session* session,
         free(log);
         free(mp4);
         free(rate_str);
-        asprintf(ret_val, "-3\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-3\n");
         return;
     }
     strcpy(dat, filename);
@@ -883,7 +984,8 @@ void generate(char** args, struct session* session,
         free(log);
         free(mp4);
         free(rate_str);
-        asprintf(ret_val, "-3\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-3\n");
         return;
     }
 
@@ -964,7 +1066,8 @@ void generate(char** args, struct session* session,
     free(rate_str);
     pthread_mutex_unlock(&sys->canvases->mutex);
     if (pid < 0) {
-        asprintf(ret_val, "-3\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-3\n");
         return;
     }
     // Parent
@@ -973,32 +1076,38 @@ void generate(char** args, struct session* session,
     if (WIFEXITED(status)) {
         switch (WEXITSTATUS(status)) {
             case 0:
-                asprintf(ret_val, "0 0 0\n");
+                free(job->ret_val);
+                asprintf(&job->ret_val, "0 0 0\n");
                 break;
             case 1:
-                asprintf(ret_val, "0 -1\n");
+                free(job->ret_val);
+                asprintf(&job->ret_val, "0 -1\n");
                 break;
             case 2:
-                asprintf(ret_val, "0 0 -1\n");
+                free(job->ret_val);
+                asprintf(&job->ret_val, "0 0 -1\n");
                 break;
             default:
-                asprintf(ret_val, "-3\n");
+                free(job->ret_val);
+                asprintf(&job->ret_val, "-3\n");
                 break;
         }
         return;
     }
-    asprintf(ret_val, "-3\n");
+    free(job->ret_val);
+    asprintf(&job->ret_val, "-3\n");
 }
 
-void share_canvas(char** args, struct session* session,
-    struct system* sys, char** ret_val) {
+void share_canvas(char** args, struct system* sys, 
+    struct session* session, struct promise* job) {
 
     size_t canvas_id = 0;
 
     int err = parse_size_t(args[1], &canvas_id);
 
     if (err != 0) {
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -1009,7 +1118,8 @@ void share_canvas(char** args, struct session* session,
 
     if (canvas_node == NULL) {
         pthread_mutex_unlock(&sys->canvases->mutex);
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
 
@@ -1021,7 +1131,8 @@ void share_canvas(char** args, struct session* session,
         if (strcmp(session->user->username, args[2]) == 0) {
             // Adding him/herself as a collaborator
             pthread_mutex_unlock(&sys->canvases->mutex);
-            asprintf(ret_val, "0\n");
+            free(job->ret_val);
+            asprintf(&job->ret_val, "0\n");
             return;
         }
 
@@ -1044,7 +1155,8 @@ void share_canvas(char** args, struct session* session,
 
                     // The user is already an editor
                     pthread_mutex_unlock(&sys->canvases->mutex);
-                    asprintf(ret_val, "0\n");
+                    free(job->ret_val);
+                    asprintf(&job->ret_val, "0\n");
                     return;
                 }
 
@@ -1053,7 +1165,8 @@ void share_canvas(char** args, struct session* session,
                 if (curr_user->sessions->size == 0) {
                     pthread_mutex_unlock(&curr_user->sessions->mutex);
                     pthread_mutex_unlock(&sys->canvases->mutex);
-                    asprintf(ret_val, "-2\n");
+                    free(job->ret_val);
+                    asprintf(&job->ret_val, "-2\n");
                     return;
                 }
                 pthread_mutex_unlock(&curr_user->sessions->mutex);
@@ -1063,7 +1176,8 @@ void share_canvas(char** args, struct session* session,
                     malloc(sizeof(struct id_wrapper));
                 if (id_wrapper == NULL) {
                     pthread_mutex_unlock(&sys->canvases->mutex);
-                    asprintf(ret_val, "-3\n");
+                    free(job->ret_val);
+                    asprintf(&job->ret_val, "-3\n");
                     return;
                 }
 
@@ -1072,18 +1186,21 @@ void share_canvas(char** args, struct session* session,
                 if (append(canvas->editor_id, id_wrapper, true) != 0) {
                     pthread_mutex_unlock(&sys->canvases->mutex);
                     free(id_wrapper);
-                    asprintf(ret_val, "-3\n");
+                    free(job->ret_val);
+                    asprintf(&job->ret_val, "-3\n");
                     return;
                 }
                 pthread_mutex_unlock(&sys->canvases->mutex);
-                asprintf(ret_val, "0\n");
+                free(job->ret_val);
+                asprintf(&job->ret_val, "0\n");
                 return;
             }
             curr = curr->next;
         }
         // The username is not found
         pthread_mutex_unlock(&sys->canvases->mutex);
-        asprintf(ret_val, "-2\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
         return;
     }
     // Not an editor
@@ -1111,7 +1228,8 @@ void share_canvas(char** args, struct session* session,
         if (proposed_editor == NULL) {
             // Username DNE
             pthread_mutex_unlock(&sys->canvases->mutex);
-            asprintf(ret_val, "-2\n");
+            free(job->ret_val);
+            asprintf(&job->ret_val, "-2\n");
             return;
         }
         pthread_mutex_lock(&proposed_editor->sessions->mutex);
@@ -1120,7 +1238,8 @@ void share_canvas(char** args, struct session* session,
             // Username is not an editor
             pthread_mutex_unlock(&proposed_editor->sessions->mutex);
             pthread_mutex_unlock(&sys->canvases->mutex);
-            asprintf(ret_val, "-2\n");
+            free(job->ret_val);
+            asprintf(&job->ret_val, "-2\n");
             return;
         }
         pthread_mutex_unlock(&proposed_editor->sessions->mutex);
@@ -1129,7 +1248,8 @@ void share_canvas(char** args, struct session* session,
         struct id_wrapper* id_wrapper = malloc(sizeof(struct id_wrapper));
         if (id_wrapper == NULL) {
             pthread_mutex_unlock(&sys->canvases->mutex);
-            asprintf(ret_val, "-3\n");
+            free(job->ret_val);
+            asprintf(&job->ret_val, "-3\n");
             return;
         }
 
@@ -1137,24 +1257,97 @@ void share_canvas(char** args, struct session* session,
         if (append(canvas->editor_id, id_wrapper, false) != 0) {
             pthread_mutex_unlock(&sys->canvases->mutex);
             free(id_wrapper);
-            asprintf(ret_val, "-3\n");
+            free(job->ret_val);
+            asprintf(&job->ret_val, "-3\n");
             return;
         }
         pthread_mutex_unlock(&sys->canvases->mutex);
-        asprintf(ret_val, "0\n");
+        free(job->ret_val);
+        asprintf(&job->ret_val, "0\n");
         return;
     }
     // Already a collaborator
     pthread_mutex_unlock(&sys->canvases->mutex);
-    asprintf(ret_val, "0\n");
+    free(job->ret_val);
+    asprintf(&job->ret_val, "0\n");
 }
 
-void barrier(char** args, struct session* client,
-    struct system* sys, char** ret_val) {
+void barrier(char** args, struct system* sys, 
+    struct session* session, struct promise* job) {
 
-    (void) args;
-    (void) client;
-    (void) sys;
-    (void) ret_val;
-    asprintf(ret_val, "0\n");
+    size_t canvas_id = 0;
+
+    if (parse_size_t(args[1], &canvas_id) != 0) {
+        // canvas id cannot be parsed
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
+        return;
+    }
+
+    pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
+    pthread_mutex_lock(&sys->canvases->mutex);
+
+    struct node* canvas_node =
+        get(canvas_wrapper_node, sys->canvases, &canvas_id);
+
+    if (canvas_node == NULL) {
+        pthread_mutex_unlock(&sys->canvases->mutex);
+        pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
+        return;
+    }
+
+    struct canvas_wrapper* canvas = canvas_node->data;
+
+    if (!canvas_permission(canvas, session->user)) {
+        // The client does not have permission to the canvas
+        pthread_mutex_unlock(&sys->canvases->mutex);
+        pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
+        return;
+    }
+
+    // Record this session to have issued a barrier.
+    // Construct the id wrapper
+    struct id_wrapper* barrier = malloc(sizeof(struct id_wrapper));
+    if (barrier == NULL) {
+        pthread_mutex_unlock(&sys->canvases->mutex);
+        pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-3\n");
+        return;
+    }
+    barrier->id = (size_t) session->pid;
+    // Add the wrapper into barrier list
+    if (append(canvas->barrier_issued, barrier, false) != 0) {
+        free(barrier);
+        pthread_mutex_unlock(&sys->canvases->mutex);
+        pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-3\n");
+        return;
+    }
+
+    // Try to remove the barriers if the client is the last on with
+    // access to the canvas to issue a barrier
+    if (remove_barrier_jobs(sys, canvas, 0)) {
+        // All clients have issued a barrier
+        pthread_mutex_unlock(&sys->canvases->mutex);
+        pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
+        pthread_cond_broadcast(&sys->thread_pool->jobs_updated);
+        free(job->ret_val);
+        asprintf(&job->ret_val, "0\n");
+        return;
+    }
+
+    // Defer the job if other clients have not issued barrier
+    job->deferred_canvas_id = canvas_id;
+    job->state = DEFERRED;
+    free(job->ret_val);
+    job->ret_val = NULL;
+
+    pthread_mutex_unlock(&sys->canvases->mutex);
+    pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
 }

@@ -7,51 +7,51 @@
 
 struct handler {
     char* name;
-    void (*handle) (char** args, struct session* session,
-        struct system* sys, char** ret_val);
+    void (*handle) (char** args, struct system* sys,
+        struct session* session, struct promise* job);
     int argc;  // Include the name
 };
 
 // Entry point
-void handle_rpc(const char* cmd, struct session* session, struct system* sys,
-    char** ret_val);
+void handle_rpc(struct system* sys, struct session* session,
+    struct promise* job);
 
 // Handlers
-void create_canvas(char** args, struct session* session,
-    struct system* sys, char** ret_val);
-void destroy_canvas(char** args, struct session* session,
-    struct system* sys, char** ret_val);
-void create_sprite(char** args, struct session* session,
-    struct system* sys, char** ret_val);
-void create_rectangle(char** args, struct session* session,
-    struct system* sys, char** ret_val);
-void create_circle(char** args, struct session* session,
-    struct system* sys, char** ret_val);
-void destroy_sprite(char** args, struct session* session,
-    struct system* sys, char** ret_val);
-void place_sprite(char** args, struct session* session,
-    struct system* sys, char** ret_val);
-void placement_up(char** args, struct session* session,
-    struct system* sys, char** ret_val);
-void placement_down(char** args, struct session* session,
-    struct system* sys, char** ret_val);
-void placement_top(char** args, struct session* session,
-    struct system* sys, char** ret_val);
-void placement_bottom(char** args, struct session* session,
-    struct system* sys, char** ret_val);
-void destroy_placement(char** args, struct session* session,
-    struct system* sys, char** ret_val);
-void set_animation_params(char** args, struct session* session,
-    struct system* sys, char** ret_val);
-void login(char** args, struct session* session,
-    struct system* sys, char** ret_val);
-void disconnect(char** args, struct session* session,
-    struct system* sys, char** ret_val);
-void generate(char** args, struct session* session,
-    struct system* sys, char** ret_val);
-void share_canvas(char** args, struct session* session,
-    struct system* sys, char** ret_val);
-void barrier(char** args, struct session* session,
-    struct system* sys, char** ret_val);
+void create_canvas(char** args, struct system* sys, 
+    struct session* session, struct promise* job);
+void destroy_canvas(char** args, struct system* sys, 
+    struct session* session, struct promise* job);
+void create_sprite(char** args, struct system* sys, 
+    struct session* session, struct promise* job);
+void create_rectangle(char** args, struct system* sys, 
+    struct session* session, struct promise* job);
+void create_circle(char** args, struct system* sys, 
+    struct session* session, struct promise* job);
+void destroy_sprite(char** args, struct system* sys, 
+    struct session* session, struct promise* job);
+void place_sprite(char** args, struct system* sys, 
+    struct session* session, struct promise* job);
+void placement_up(char** args, struct system* sys, 
+    struct session* session, struct promise* job);
+void placement_down(char** args, struct system* sys, 
+    struct session* session, struct promise* job);
+void placement_top(char** args, struct system* sys, 
+    struct session* session, struct promise* job);
+void placement_bottom(char** args, struct system* sys, 
+    struct session* session, struct promise* job);
+void destroy_placement(char** args, struct system* sys, 
+    struct session* session, struct promise* job);
+void set_animation_params(char** args, struct system* sys, 
+    struct session* session, struct promise* job);
+void login(char** args, struct system* sys, 
+    struct session* session, struct promise* job);
+void disconnect(char** args, struct system* sys, 
+    struct session* session, struct promise* job);
+void generate(char** args, struct system* sys, 
+    struct session* session, struct promise* job);
+void share_canvas(char** args, struct system* sys, 
+    struct session* session, struct promise* job);
+void barrier(char** args, struct system* sys, 
+    struct session* session, struct promise* job);
 
 #endif //SERVER_HANDLER_H
