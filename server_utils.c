@@ -497,17 +497,29 @@ bool remove_barrier_jobs(struct system* sys, struct canvas_wrapper* canvas,
         return false;
     }
 
-    // Resolve barriers
+    // Resolve the first barriers
     struct node* curr = sys->thread_pool->jobs->head;
     while (curr != NULL) {
         struct promise* job = curr->data;
-        // Found the barrier job
         if (job->state == DEFERRED && job->deferred_canvas_id == canvas->id) {
-            free(job->ret_val);
-            job->ret_val = NULL;
-            asprintf(&job->ret_val, "0\n");
-            job->state = RESOLVED;
-            job->deferred_canvas_id = 0;
+            size_t pid_key = (size_t) job->pid;
+            struct node* issued_node =
+                get(id_wrapper_node, canvas->barrier_issued, &pid_key);
+            if (issued_node != NULL) {
+                // Resolve the first barrier
+                free(job->ret_val);
+                job->ret_val = NULL;
+                asprintf(&job->ret_val, "0\n");
+                job->state = RESOLVED;
+                job->deferred_canvas_id = 0;
+
+                free(issued_node->data);
+                remove_node(canvas->barrier_issued, issued_node, false);
+            } else {
+                // Set the later barriers to pending
+                job->state = PENDING;
+                job->deferred_canvas_id = 0;
+            }
         }
         curr = curr->next;
     }

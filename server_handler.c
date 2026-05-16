@@ -1309,6 +1309,18 @@ void barrier(char** args, struct system* sys,
         return;
     }
 
+    size_t size_t_pid = (size_t) session->pid;
+    // If this session already has an outstanding barrier, defer this one
+    if (get(id_wrapper_node, canvas->barrier_issued, &size_t_pid) != NULL) {
+        job->deferred_canvas_id = canvas_id;
+        job->state = DEFERRED;
+        free(job->ret_val);
+        job->ret_val = NULL;
+        pthread_mutex_unlock(&sys->canvases->mutex);
+        pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
+        return;
+    }
+
     // Record this session to have issued a barrier.
     // Construct the id wrapper
     struct id_wrapper* barrier = malloc(sizeof(struct id_wrapper));
@@ -1319,7 +1331,7 @@ void barrier(char** args, struct system* sys,
         asprintf(&job->ret_val, "-3\n");
         return;
     }
-    barrier->id = (size_t) session->pid;
+    barrier->id = size_t_pid;
     // Add the wrapper into barrier list
     if (append(canvas->barrier_issued, barrier, false) != 0) {
         free(barrier);
