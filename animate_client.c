@@ -241,21 +241,38 @@ int main(int argc, char** argv, char** envp) {
                             rejected = true;
                             break;
                         }
-                        // If successful, display the welcome message
-                        char* username = cmd + 6;
-                        username[strlen(username) - 1] = '\0';  // remove the \n
-                        printf("Welcome %s. Your balance is %s\n",
-                            username, response);
-                        fflush(stdout);
-                        logged_in = true;
+                        if (startswith(response, "-")) {
+                            // Error logging in
+                            bool printed = false;
+                            for (int i = 0; i < RES_COUNT; i++) {
+                                if (strcmp(response, MAP[i].match) == 0) {
+                                    printf("%s\n", MAP[i].output);
+                                    fflush(stdout);
+                                    printed = true;
+                                    break;
+                                }
+                            }
+                            if (!printed) {
+                                printf("%s\n", response);
+                            }
+                        } else {
+                            // If successful, display the welcome message
+                            char* username = cmd + 6;
+                            // remove the \n
+                            username[strlen(username) - 1] = '\0';
+                            printf("Welcome %s. Your balance is %s\n",
+                                username, response);
+                            fflush(stdout);
+                            logged_in = true;
+                        }
                     } else {
                         // Handling other RPC returns
-                        int printed = 0;
+                        bool printed = false;
                         for (int i = 0; i < RES_COUNT; i++) {
                             if (strcmp(response, MAP[i].match) == 0) {
                                 printf("%s\n", MAP[i].output);
                                 fflush(stdout);
-                                printed = 1;
+                                printed = true;
                                 break;
                             }
                         }

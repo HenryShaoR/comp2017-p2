@@ -739,49 +739,62 @@ void login(char** args, struct session* session,
         asprintf(ret_val, "-3\n");
         return;
     }
-    // Get the current session from the not logged-in session list
-    struct user* not_logged_in = sys->users->head->data;
-    pthread_mutex_lock(&not_logged_in->sessions->mutex);
+
+    // Get the user the client is currently logged in as
+    struct user* old_user = get_session_user(sys, session);
+    pthread_mutex_lock(&old_user->sessions->mutex);
     struct node* session_n =
-        get(session_node, not_logged_in->sessions, &session->pid);
+        get(session_node, old_user->sessions, &session->pid);
 
     if (session_n == NULL) {
         // Already logged in
-        pthread_mutex_unlock(&not_logged_in->sessions->mutex);
+        pthread_mutex_unlock(&old_user->sessions->mutex);
         asprintf(ret_val, "-1\n");
         return;
     }
 
-    // Add the session in the corresponding user's session list
-    struct node* curr_user = sys->users->head;
-    while (curr_user != NULL) {
-        struct user* user = curr_user->data;
+    // Move the session to the corresponding user's session list
+    struct node* new_user = sys->users->head;
+    while (new_user != NULL) {
+        struct user* user = new_user->data;
         if (user->username == NULL) {
-            curr_user = curr_user->next;
+            new_user = new_user->next;
             continue;
         }
         if (strcmp(user->username, args[1]) == 0) {
             // User found
+            if (old_user->username != NULL &&
+                user->username != NULL &&
+                strcmp(user->username, old_user->username) == 0) {
+                // Logining in as the same user
+                pthread_mutex_unlock(&old_user->sessions->mutex);
+                asprintf(ret_val, "%lld\n", (long long) user->balance);
+                return;
+            }
             // Check balance
             if (user->balance <= 0) {
                 // Insufficient balance
-                pthread_mutex_unlock(&not_logged_in->sessions->mutex);
+                pthread_mutex_unlock(&old_user->sessions->mutex);
                 asprintf(ret_val, "Reject BALANCE\n");
                 return;
             }
             // Sufficient balance
-            // Move the session node to the current user
-            remove_node_no_free(not_logged_in->sessions, session_n, false);
+            // Move the session node to the new user
+            remove_node_no_free(old_user->sessions, session_n, false);
+            if (old_user->sessions->size == 0 && old_user->username != NULL) {
+                // Free any resources used by the old user
+                unregister_user(old_user, sys);
+            }
+            pthread_mutex_unlock(&old_user->sessions->mutex);
             session->user = user;
             append_node(user->sessions, session_n, true);
-            pthread_mutex_unlock(&not_logged_in->sessions->mutex);
             asprintf(ret_val, "%lld\n", (long long) user->balance);
             return;
         }
-        curr_user = curr_user->next;
+        new_user = new_user->next;
     }
     // User not found
-    pthread_mutex_unlock(&not_logged_in->sessions->mutex);
+    pthread_mutex_unlock(&old_user->sessions->mutex);
     asprintf(ret_val, "Reject UNAUTHORISED\n");
 }
 
