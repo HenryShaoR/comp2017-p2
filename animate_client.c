@@ -9,7 +9,7 @@
 
 #include "client_utils.h"
 
-#define MAX_RET_LEN (1024)
+#define MAX_RET_LEN (4096)
 #define RES_COUNT (7)
 #define HANDLERS_COUNT (16)
 
@@ -87,13 +87,13 @@ int main(int argc, char** argv, char** envp) {
         char* match;
         char* output;
     } MAP [RES_COUNT] = {
-        {"-1\n",     "RPC Failed"},
-        {"-2\n",     "Value error"},
-        {"-3\n",     "Internal error"},
-        {"0\n",      "Success"},
-        {"0 -1\n",   "Data write failed"},
-        {"0 0 -1\n", "Movie write failed"},
-        {"0 0 0\n" , "Success"}
+        {"-1",     "RPC Failed"},
+        {"-2",     "Value error"},
+        {"-3",     "Internal error"},
+        {"0",      "Success"},
+        {"0 -1",   "Data write failed"},
+        {"0 0 -1", "Movie write failed"},
+        {"0 0 0" , "Success"}
     };
 
     const struct {
@@ -118,10 +118,14 @@ int main(int argc, char** argv, char** envp) {
         {"barrier",              2},
     };
 
+    struct linked_list* requests = new_list();
+    if (requests == NULL) {
+        perror("new_list");
+        exit(1);
+    }
+
     int status = 0;
-    bool logging_in = false;
     bool logged_in = false;
-    char username[33] = {0};
 
     fd_set read_fds;
 
@@ -159,54 +163,38 @@ int main(int argc, char** argv, char** envp) {
                 status = 1;
                 break;
             }
-
-            if (n > 0) {
-                if (logged_in) {
-                    // If the user has logged in, relay the cmd to the server
+            // Ignore empty lines
+            if (n > 1) {
+                if (strcmp(line, "Disconnect\n") == 0) {
+                    // User sends disconnect command,
+                    // disconnect after sending to the server
                     write(c2s_fd, line, n);
-                    if (strcmp(line, "Disconnect\n") == 0) {
-                        free(line);
+                    free(line);
+                    break;
+                }
+
+                bool valid_rpc = false;  // exclude Login and Disconnect
+                for (int i = 0; i < HANDLERS_COUNT; i++) {
+                    if (strncmp(HANDLERS[i].name, line, HANDLERS[i].len) == 0
+                        && strlen(HANDLERS[i].name) <= strlen(line)) {
+
+                        valid_rpc = true;
                         break;
                     }
+                }
+
+                if (!logged_in && valid_rpc) {
+                    printf("Not logged in\n");
+                    fflush(stdout);
                 } else {
-                    // TODO: implement this block via queue
-                    // If the user is not logged in
-                    if (strcmp(line, "Disconnect\n") == 0) {
-                        // If disconnecting, relay to the server and exit client
-                        write(c2s_fd, line, n);
-                        free(line);
+                    char* line_cpy = strdup(line);
+                    if (line_cpy == NULL) {
+                        perror("strdup");
+                        status = 1;
                         break;
                     }
-                    if (strncmp(line, "Login ", 6) == 0) {
-                        // If logging in, relay to the server and record name
-                        write(c2s_fd, line, n);
-                        // TODO: Later RPCs may overwrite logging_in.
-                        // TODO: Match requests/responses via queue.
-                        line[n - 1] = '\0';
-                        strcpy(username, line + 6);
-                        username[32] = '\0';
-                        logging_in = 1;
-                    } else {
-                        // If anything else is entered before logged in
-                        logging_in = 0;
-                        bool valid_rpc = false;
-                        for (int i = 0; i < HANDLERS_COUNT; i++) {
-                            if (strncmp(HANDLERS[i].name, line,
-                                HANDLERS[i].len) == 0 &&
-                                strlen(HANDLERS[i].name) <= strlen(line)) {
-                                // Display Not logged in for valid RPC command
-                                valid_rpc = true;
-                                printf("Not logged in\n");
-                                fflush(stdout);
-                                break;
-                            }
-                        }
-                        if (!valid_rpc) {
-                            // Relay to the server if the command is invalid
-                            // Expect "-2" -> "RPC Failed"
-                            write(c2s_fd, line, n);
-                        }
-                    }
+                    enqueue(requests, line_cpy);
+                    write(c2s_fd, line, n);
                 }
             }
             free(line);
@@ -214,61 +202,89 @@ int main(int argc, char** argv, char** envp) {
 
         // Server FIFO
         if (FD_ISSET(s2c_fd, &read_fds)) {
-            char buf[MAX_RET_LEN + 1] = {0};
+            char responses[MAX_RET_LEN + 1] = {0};
 
-            ssize_t n = read(s2c_fd, buf, MAX_RET_LEN);
+            ssize_t n = read(s2c_fd, responses, MAX_RET_LEN);
 
             if (n < 0 && errno != EINTR) {
+                perror("read");
                 status = 1;
                 break;
             }
 
             if (n > 0) {
-                // TODO: May contain multiple return values, tokenise
-                buf[n] = '\0';
+                responses[n] = '\0';
+                bool rejected = false;
 
-                // Handle login
-                if (logging_in) {
-                    logging_in = false;
-                    // Logging in
-                    if (strncmp(buf, "Reject ", 7) == 0) {
-                        // Rejected
-                        printf("%s", buf);
-                        fflush(stdout);
-                        break;
+                char* save_ptr = NULL;
+                char* response = strtok_r(responses, "\n", &save_ptr);
+
+                while (response) {
+                    // Handle each response in the return value
+                    struct node* node = dequeue(requests);  // Nullable
+
+                    char* cmd = NULL;  // Nullable
+                    if (node != NULL) {
+                        cmd = node->data;
                     }
-                    if (buf[0] != '-') {
-                        // Success
-                        printf("Welcome %s. Your balance is %s",
-                            username, buf);
+
+                    if (cmd != NULL && startswith(cmd, "Login ")) {
+                        // If the response is to a login request
+                        if (startswith(response, "Reject ")) {
+                            // If the user gets rejected,
+                            // relay message and disconnect
+                            printf("%s\n", response);
+                            fflush(stdout);
+                            status = 0;
+                            free(cmd);
+                            free(node);
+                            rejected = true;
+                            break;
+                        }
+                        // If successful, display the welcome message
+                        char* username = cmd + 6;
+                        username[strlen(username) - 1] = '\0';  // remove the \n
+                        printf("Welcome %s. Your balance is %s\n",
+                            username, response);
                         fflush(stdout);
                         logged_in = true;
-                        continue;
-                    }
-                }
-
-                // Handling normal RPC returns
-                int printed = 0;
-                for (int i = 0; i < RES_COUNT; i++) {
-                    if (strcmp(buf, MAP[i].match) == 0) {
-                        printf("%s\n", MAP[i].output);
-                        fflush(stdout);
-                        printed = 1;
-                        break;
-                    }
-                }
-                if (printed == 0) {
-                    if (strncmp(buf, "0 ", 2) == 0) {
-                        printf("Success %s", buf + 2);
-                        fflush(stdout);
                     } else {
-                        printf("%s", buf);
-                        fflush(stdout);
+                        // Handling other RPC returns
+                        int printed = 0;
+                        for (int i = 0; i < RES_COUNT; i++) {
+                            if (strcmp(response, MAP[i].match) == 0) {
+                                printf("%s\n", MAP[i].output);
+                                fflush(stdout);
+                                printed = 1;
+                                break;
+                            }
+                        }
+                        if (printed == 0) {
+                            if (startswith(response, "0 ")) {
+                                // Success with a return value
+                                printf("Success %s\n", response + 2);
+                                fflush(stdout);
+                            } else {
+                                // Other return values
+                                printf("%s\n", response);
+                                fflush(stdout);
+                            }
+                        }
                     }
+                    // Free the current request node
+                    if (node != NULL) {
+                        free(node->data);
+                        free(node);
+                    }
+                    response = strtok_r(NULL, "\n", &save_ptr);
+                }
+                if (rejected) {
+                    break;
                 }
             }
         }
     }
+    free_list(requests);
     close(c2s_fd);
     close(s2c_fd);
     return status;
