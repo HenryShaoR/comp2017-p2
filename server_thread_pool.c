@@ -2,12 +2,14 @@
 
 #include <pthread.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
 #include "server_client_manager.h"
 #include "server_handler.h"
+#include "server_shutdown.h"
 #include "server_type.h"
 #include "server_utils.h"
 
@@ -195,14 +197,38 @@ void handle_rpc_return(struct promise* job, struct system* sys) {
 
 struct promise* next_job(struct thread_pool* thread_pool,
     struct system* sys) {
+
+    struct linked_list* blocked_pid = new_list();
+    if (blocked_pid == NULL) {
+        perror("new_list");
+        return NULL;
+    }
+
     pthread_mutex_lock(&thread_pool->jobs->mutex);
     struct node* curr = thread_pool->jobs->head;
+    struct promise* todo = NULL;
     while (true) {
         if (curr == NULL) {
+            // Gone through all jobs
+            if (todo != NULL) {
+                // Found a pending job, return the job
+                foreach(blocked_pid, free_id_wrapper, false);
+                free_list(blocked_pid);
+                return todo;
+            }
             // When there is no job to handle, wait for the next new job
             pthread_cond_wait(&thread_pool->jobs_updated,
                 &thread_pool->jobs->mutex);
+            // Re-iterate the job list
             curr = thread_pool->jobs->head;
+            // Reset the blocked list
+            foreach(blocked_pid, free_id_wrapper, false);
+            free_list(blocked_pid);
+            blocked_pid = new_list();
+            if (blocked_pid == NULL) {
+                perror("new_list");
+                return NULL;
+            }
             continue;
         }
 
@@ -210,26 +236,70 @@ struct promise* next_job(struct thread_pool* thread_pool,
         struct promise* job = curr->data;
 
         switch (job->state) {
-            case PENDING:
-                // Job not yet handled, return the job to handle it
-                job->state = RUNNING;
-                // TODO: keep iterating and respond allowed resolved promises
-                return job;
-            case RESOLVED:
+            case PENDING: {
+                if (get(id_wrapper_node, blocked_pid, &job->pid) == NULL) {
+                    struct id_wrapper* id_wrapper =
+                        malloc(sizeof(struct id_wrapper));
+                    if (id_wrapper == NULL) {
+                        perror("malloc");
+                        foreach(blocked_pid, free_id_wrapper, false);
+                        free_list(blocked_pid);
+                        return NULL;
+                    }
+                    // Pid is always positive
+                    id_wrapper->id = (size_t) job->pid;
+                    if (append(blocked_pid, id_wrapper, false) != 0) {
+                        perror("append");
+                        foreach(blocked_pid, free_id_wrapper, false);
+                        free_list(blocked_pid);
+                        return NULL;
+                    }
+                }
+                if (todo == NULL) {
+                    // Job not yet handled, return the job to handle it
+                    job->state = RUNNING;
+                    todo = job;
+                }
+                break;
+            }
+            case RESOLVED: {
                 // Job already serviced; send the response then remove it
-                // TODO: do not respond if the current session has
-                // TODO: non-RESOLVED jobs before.
+                size_t pid = (size_t) job->pid;
+                if (get(id_wrapper_node, blocked_pid, &pid) != NULL) {
+                    // The session is waiting for a previous job to finish
+                    break;
+                }
                 handle_rpc_return(job, sys);
                 remove_node(thread_pool->jobs, curr, false);
                 free(job->cmd);
                 free(job->ret_val);
                 free(job);
                 break;
-            default:
+            }
+            default: {
                 // Job is being proceeded
+                if (get(id_wrapper_node, blocked_pid, &job->pid) == NULL) {
+                    struct id_wrapper* id_wrapper =
+                        malloc(sizeof(struct id_wrapper));
+                    if (id_wrapper == NULL) {
+                        perror("malloc");
+                        foreach(blocked_pid, free_id_wrapper, false);
+                        free_list(blocked_pid);
+                        return NULL;
+                    }
+                    // Pid is always positive
+                    id_wrapper->id = (size_t) job->pid;
+                    if (append(blocked_pid, id_wrapper, false) != 0) {
+                        perror("append");
+                        foreach(blocked_pid, free_id_wrapper, false);
+                        free_list(blocked_pid);
+                        return NULL;
+                    }
+                }
                 break;
+            }
         }
-        // The current job is not pending, check the next job
+        // Check the next job
         curr = next;
     }
 }
@@ -240,6 +310,10 @@ void* run_thread(void* args) {
     struct system* sys = args;
     while (1) {
         struct promise* job = next_job(sys->thread_pool, sys);
+        if (job == NULL) {
+            // Error getting the next job
+            return NULL;
+        }
         struct node* session_node = get_session(sys, &job->pid);
         if (session_node == NULL) {
             // Session is disconnected
@@ -291,6 +365,10 @@ void* run_disconnection(void* args) {
     struct system* sys = args;
     while (1) {
         struct promise* job = next_job(sys->disconnection_timeout, sys);
+        if (job == NULL) {
+            // Error getting the next job
+            return NULL;
+        }
         struct node* session_node = get_session(sys, &job->pid);
         if (session_node == NULL) {
             // Session is already disconnected
