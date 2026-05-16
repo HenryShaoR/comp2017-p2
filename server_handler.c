@@ -1015,8 +1015,8 @@ void share_canvas(char** args, struct session* session,
 
     struct canvas_wrapper* canvas = canvas_node->data;
 
-    if (canvas->owner_id == session->user->id) {
-        // Current user is the owner
+    if (canvas_permission(canvas, session->user)) {
+        // Current user is the owner/editor
 
         if (strcmp(session->user->username, args[2]) == 0) {
             // Adding him/herself as a collaborator
@@ -1030,11 +1030,9 @@ void share_canvas(char** args, struct session* session,
         while (curr != NULL) {
             // Find the other user
             struct user* curr_user = curr->data;
-            pthread_mutex_lock(&curr_user->sessions->mutex);
 
             if (curr_user->username == NULL) {
                 // Not-logged-in user
-                pthread_mutex_unlock(&curr_user->sessions->mutex);
                 curr = curr->next;
                 continue;
             }
@@ -1045,17 +1043,25 @@ void share_canvas(char** args, struct session* session,
                     != NULL) {
 
                     // The user is already an editor
-                    pthread_mutex_unlock(&curr_user->sessions->mutex);
                     pthread_mutex_unlock(&sys->canvases->mutex);
                     asprintf(ret_val, "0\n");
                     return;
                 }
 
+                // Check if the new editor has logged in
+                pthread_mutex_lock(&curr_user->sessions->mutex);
+                if (curr_user->sessions->size == 0) {
+                    pthread_mutex_unlock(&curr_user->sessions->mutex);
+                    pthread_mutex_unlock(&sys->canvases->mutex);
+                    asprintf(ret_val, "-2\n");
+                    return;
+                }
+                pthread_mutex_unlock(&curr_user->sessions->mutex);
+
                 // Add as an editor
                 struct id_wrapper* id_wrapper =
                     malloc(sizeof(struct id_wrapper));
                 if (id_wrapper == NULL) {
-                    pthread_mutex_unlock(&curr_user->sessions->mutex);
                     pthread_mutex_unlock(&sys->canvases->mutex);
                     asprintf(ret_val, "-3\n");
                     return;
@@ -1064,18 +1070,15 @@ void share_canvas(char** args, struct session* session,
                 // Add into the editor list
                 id_wrapper->id = curr_user->id;
                 if (append(canvas->editor_id, id_wrapper, true) != 0) {
-                    pthread_mutex_unlock(&curr_user->sessions->mutex);
                     pthread_mutex_unlock(&sys->canvases->mutex);
                     free(id_wrapper);
                     asprintf(ret_val, "-3\n");
                     return;
                 }
-                pthread_mutex_unlock(&curr_user->sessions->mutex);
                 pthread_mutex_unlock(&sys->canvases->mutex);
                 asprintf(ret_val, "0\n");
                 return;
             }
-            pthread_mutex_unlock(&curr_user->sessions->mutex);
             curr = curr->next;
         }
         // The username is not found
@@ -1083,27 +1086,44 @@ void share_canvas(char** args, struct session* session,
         asprintf(ret_val, "-2\n");
         return;
     }
-    // Not owner
+    // Not an editor
     if (get(id_wrapper_node, canvas->editor_id, &session->user->id) == NULL) {
-        // New collaborator
+        // Adding the current user as a new collaborator
 
-        // Check if the provided creator username is correct
-        struct node* creator_node =
-            get(user_node, sys->users, &canvas->owner_id);
-        if (creator_node == NULL) {
-            // Creator has disconnected/cannot be found
+        // Check if the provided editor username is correct
+        struct user* proposed_editor = NULL;
+        struct node* curr = sys->users->head;
+        while (curr != NULL) {
+            struct user* curr_user = curr->data;
+
+            if (curr_user->username == NULL) {
+                // Not-logged-in user
+                curr = curr->next;
+                continue;
+            }
+
+            if (strcmp(curr_user->username, args[2]) == 0) {
+                proposed_editor = curr_user;
+                break;
+            }
+            curr = curr->next;
+        }
+        if (proposed_editor == NULL) {
+            // Username DNE
             pthread_mutex_unlock(&sys->canvases->mutex);
             asprintf(ret_val, "-2\n");
             return;
         }
-
-        struct user* creator = creator_node->data;
-        if (strcmp(creator->username, args[2]) != 0) {
-            // Username is not the creator
+        pthread_mutex_lock(&proposed_editor->sessions->mutex);
+        if (proposed_editor->sessions->size == 0 ||
+            !canvas_permission(canvas, proposed_editor)) {
+            // Username is not an editor
+            pthread_mutex_unlock(&proposed_editor->sessions->mutex);
             pthread_mutex_unlock(&sys->canvases->mutex);
             asprintf(ret_val, "-2\n");
             return;
         }
+        pthread_mutex_unlock(&proposed_editor->sessions->mutex);
 
         // Add new collaborator
         struct id_wrapper* id_wrapper = malloc(sizeof(struct id_wrapper));
