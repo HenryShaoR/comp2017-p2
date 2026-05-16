@@ -100,22 +100,22 @@ int main(int argc, char** argv, char** envp) {
         char* name;
         int len;
     } HANDLERS [HANDLERS_COUNT] = {
-        {"create_canvas",        4},
-        {"destroy_canvas",       2},
-        {"create_sprite",        2},
-        {"create_rectangle",     5},
-        {"create_circle",        4},
-        {"destroy_sprite",       2},
-        {"place_sprite",         5},
-        {"placement_up",         2},
-        {"placement_down",       2},
-        {"placement_top",        2},
-        {"placement_bottom",     2},
-        {"destroy_placement",    2},
-        {"set_animation_params", 6},
-        {"generate",             6},
-        {"share_canvas",         3},
-        {"barrier",              2},
+        {"create_canvas",        13},
+        {"destroy_canvas",       14},
+        {"create_sprite",        13},
+        {"create_rectangle",     16},
+        {"create_circle",        13},
+        {"destroy_sprite",       14},
+        {"place_sprite",         12},
+        {"placement_up",         12},
+        {"placement_down",       14},
+        {"placement_top",        13},
+        {"placement_bottom",     16},
+        {"destroy_placement",    17},
+        {"set_animation_params", 20},
+        {"generate",             8},
+        {"share_canvas",         12},
+        {"barrier",              7},
     };
 
     struct linked_list* requests = new_list();
