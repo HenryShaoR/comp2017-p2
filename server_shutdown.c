@@ -65,6 +65,13 @@ void free_sprites(struct node* sprite_node) {
     free(sprite);
 }
 
+void free_promise(struct node* promise_node) {
+    struct promise* job = promise_node->data;
+    free(job->cmd);
+    free(job->ret_val);
+    free(job);
+}
+
 void shutdown(struct system* sys) {
     if (sys == NULL) {
         return;

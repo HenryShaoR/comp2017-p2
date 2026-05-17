@@ -187,7 +187,7 @@ void destroy_canvas(char** args, struct system* sys,
 
     
     pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-    if (!canvas_workable(sys, job)) {
+    if (job_deferred(sys, job)) {
         pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
         return;
     }
@@ -474,7 +474,7 @@ void place_sprite(char** args, struct system* sys,
     struct session* session, struct promise* job) {
 
     pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-    if (!canvas_workable(sys, job)) {
+    if (job_deferred(sys, job)) {
         pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
         return;
     }
@@ -582,7 +582,7 @@ void placement_up(char** args, struct system* sys,
     struct session* session, struct promise* job) {
 
     pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-    if (!canvas_workable(sys, job)) {
+    if (job_deferred(sys, job)) {
         pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
         return;
     }
@@ -629,7 +629,7 @@ void placement_down(char** args, struct system* sys,
     struct session* session, struct promise* job) {
 
     pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-    if (!canvas_workable(sys, job)) {
+    if (job_deferred(sys, job)) {
         pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
         return;
     }
@@ -676,7 +676,7 @@ void placement_top(char** args, struct system* sys,
     struct session* session, struct promise* job) {
 
     pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-    if (!canvas_workable(sys, job)) {
+    if (job_deferred(sys, job)) {
         pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
         return;
     }
@@ -723,7 +723,7 @@ void placement_bottom(char** args, struct system* sys,
     struct session* session, struct promise* job) {
 
     pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-    if (!canvas_workable(sys, job)) {
+    if (job_deferred(sys, job)) {
         pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
         return;
     }
@@ -770,7 +770,7 @@ void destroy_placement(char** args, struct system* sys,
     struct session* session, struct promise* job) {
 
     pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-    if (!canvas_workable(sys, job)) {
+    if (job_deferred(sys, job)) {
         pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
         return;
     }
@@ -957,7 +957,7 @@ void generate(char** args, struct system* sys,
     struct session* session, struct promise* job) {
 
     pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-    if (!canvas_workable(sys, job)) {
+    if (job_deferred(sys, job)) {
         pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
         return;
     }
@@ -1159,7 +1159,7 @@ void share_canvas(char** args, struct system* sys,
     struct session* session, struct promise* job) {
 
     pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-    if (!canvas_workable(sys, job)) {
+    if (job_deferred(sys, job)) {
         pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
         return;
     }
@@ -1342,7 +1342,7 @@ void barrier(char** args, struct system* sys,
 
     pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
 
-    if (!canvas_workable(sys, job)) {
+    if (job_deferred(sys, job)) {
         pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
         return;
     }
@@ -1403,6 +1403,9 @@ void barrier(char** args, struct system* sys,
         return;
     }
 
+    // Make the barrier effective and prioritise jobs before from the client
+    place_barrier(sys, job);
+
     // Try to remove the barriers if the client is the last on with
     // access to the canvas to issue a barrier
     if (remove_barrier_jobs(sys, canvas, 0)) {
@@ -1414,9 +1417,6 @@ void barrier(char** args, struct system* sys,
         asprintf(&job->ret_val, "0\n");
         return;
     }
-
-    // Make the barrier effective if other clients have not issued barrier
-    place_barrier(sys, job);
 
     pthread_mutex_unlock(&sys->canvases->mutex);
     pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);

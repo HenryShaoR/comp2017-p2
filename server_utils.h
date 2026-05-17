@@ -55,6 +55,11 @@ int parse_ssize_t(const char* str, ssize_t* ret);
 int parse_bool(const char* str, bool* ret);
 
 // Barrier
+
+
+bool job_deferred(struct system* sys, struct promise* job);
+void undo_defer(struct system* sys, size_t canvas_id);
+void place_barrier(struct system* sys, struct promise* barrier_job);
 bool remove_barrier_jobs(struct system* sys, struct canvas_wrapper* canvas,
     pid_t exclude_pid);
 void remove_pid_barrier(struct system* sys, pid_t pid);

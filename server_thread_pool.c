@@ -98,7 +98,7 @@ int add_job(struct system* sys, struct thread_pool* thread_pool, pid_t pid,
     job->ret_val = NULL;
     clock_gettime(CLOCK_MONOTONIC, &job->timestamp);
     job->canvas_id = get_canvas_id(sys, cmd_cpy2);
-    job->state = get_initial_priority(thread_pool, pid, job->canvas_id);
+    job->state = PENDING;
     free(cmd_cpy2);
 
     if (append(thread_pool->jobs, job, false) != 0) {
@@ -372,9 +372,7 @@ void* run_thread(void* args) {
                 pthread_mutex_unlock(&user->mutex);
 
                 pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-                if (job->state != EFFECTIVE) {
-                    job->state = RESOLVED;
-                }
+                job->state = RESOLVED;
                 pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
 
                 pthread_cond_signal(&sys->thread_pool->jobs_updated);
@@ -390,8 +388,12 @@ void* run_thread(void* args) {
             handle_rpc(sys, session, job);
 
             pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-            if (job->state != EFFECTIVE) {
+            if (job->state == RUNNING) {
                 job->state = RESOLVED;
+            }
+            if (job->state == PRIORITY_RUNNING) {
+                job->state = RESOLVED;
+                undo_defer(sys, job->canvas_id);
             }
             pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
 
@@ -457,68 +459,6 @@ void* run_disconnection(void* args) {
 
 // helpers
 
-void free_promise(struct node* promise_node) {
-    struct promise* job = promise_node->data;
-    free(job->cmd);
-    free(job->ret_val);
-    free(job);
-}
-
-bool canvas_workable(struct system* sys, struct promise* job) {
-    // thread_pool->jobs->mutex must be locked
-    if (job->state == PRIORITY_RUNNING) {
-        // The job is a high priority job (a job before a barrier)
-        return true;
-    }
-
-    struct node* curr = sys->thread_pool->jobs->head;
-
-    while (curr != NULL && curr->data != job) {
-        struct promise* curr_job = curr->data;
-        if (curr_job->canvas_id == job->canvas_id &&
-            curr_job->pid == job->pid &&
-            curr_job->state == EFFECTIVE &&
-            job->state == EFFECTIVE) {
-            // The client has issued a barrier on this canvas before
-            return false;
-        }
-
-        if (curr_job->canvas_id == job->canvas_id &&
-            (curr_job->state == PRIORITY_PENDING ||
-             curr_job->state == PRIORITY_RUNNING)) {
-            // Wait until priority jobs are finished
-            job->state = DEFERRED;
-            return false;
-        }
-        curr = curr->next;
-    }
-    return true;
-}
-
-void place_barrier(struct system* sys, struct promise* barrier_job) {
-    // thread_pool->jobs->mutex must be locked
-    struct node* curr = sys->thread_pool->jobs->head;
-
-    while (curr != NULL && curr->data != barrier_job) {
-        struct promise* curr_job = curr->data;
-        if (curr_job->pid == barrier_job->pid &&
-            curr_job->canvas_id == barrier_job->canvas_id) {
-            // For every jobs that is requested by the same client
-            // and same canvas, set it to PRIORITY as other jobs
-            // on the canvas cannot start without it being finished
-            if (curr_job->state == PENDING) {
-                curr_job->state = PRIORITY_PENDING;
-            } else if (curr_job->state == RUNNING) {
-                curr_job->state = PRIORITY_RUNNING;
-            }
-        }
-        curr = curr->next;
-    }
-    free(barrier_job->ret_val);
-    barrier_job->ret_val = NULL;
-    barrier_job->state = EFFECTIVE;
-}
-
 size_t get_canvas_id(struct system* sys, char* cmd) {
     const char* CANVAS_RPC[CANVAS_RPC_COUNT] = {
         "place_sprite ",
@@ -573,45 +513,4 @@ size_t get_canvas_id(struct system* sys, char* cmd) {
         }
     }
     return 0;
-}
-
-enum promise_state get_initial_priority(struct thread_pool* thread_pool,
-    pid_t pid, size_t canvas_id) {
-
-    // thread_pool->jobs->mutex must be locked
-
-    if (canvas_id == 0) {
-        // Non-canvas-related jobs, default priority
-        return PENDING;
-    }
-
-    struct node* curr = thread_pool->jobs->head;
-    bool has_barrier = false;
-
-    while (curr != NULL) {
-        struct promise* curr_job = curr->data;
-
-        if (curr_job->canvas_id != canvas_id) {
-            // The job is not related to the new job
-            curr = curr->next;
-            continue;
-        }
-
-        if (curr_job->pid == pid && curr_job->state == EFFECTIVE) {
-            // The new job is blocked by a barrier by the same client
-            return DEFERRED;
-        }
-
-        if (curr_job->pid != pid && curr_job->state == EFFECTIVE) {
-            // The new job will be waited by other barriers
-            has_barrier = true;
-        }
-
-        curr = curr->next;
-    }
-    if (has_barrier) {
-        // The new job should have a higher priority as it is waited by barriers
-        return PRIORITY_PENDING;
-    }
-    return PENDING;
 }
