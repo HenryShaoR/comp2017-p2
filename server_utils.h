@@ -12,7 +12,7 @@
 
 // Function prototype for comparing an element and its ID
 
-typedef int (*cmp) (const void* data, const void* id);
+typedef bool (*cmp) (const void* data, const void* id);
 typedef void (*operation) (struct node* node);
 
 // Linked List Utils
@@ -38,11 +38,12 @@ void free_list(struct linked_list* list);
 
 // Concrete cmp functions
 
-int canvas_wrapper_node(const void* data, const void* id);
-int sprite_wrapper_node(const void* data, const void* id);
-int placement_wrapper_node(const void* data, const void* id);
-int id_wrapper_node(const void* data, const void* id);
-int session_node(const void* data, const void* id);
+bool canvas_wrapper_node(const void* data, const void* id);
+bool sprite_wrapper_node(const void* data, const void* id);
+bool placement_wrapper_node(const void* data, const void* id);
+bool id_wrapper_node(const void* data, const void* id);
+bool pid_wrapper_node(const void* data, const void* id);
+bool session_node(const void* data, const void* id);
 int user_node(const void* data, const void* id);
 
 // Parsers

@@ -110,105 +110,10 @@ int add_job(struct system* sys, struct thread_pool* thread_pool, pid_t pid,
     return 0;
 }
 
-int add_disconnection(struct thread_pool* thread_pool, pid_t pid) {
-    if (thread_pool == NULL) {
-        return -3;
-    }
-
-    struct promise* job = malloc(sizeof(*job));
-    if (job == NULL) {
-        return -3;
-    }
-
-    job->pid = pid;
-    job->cmd = NULL;
-    job->ret_val = NULL;
-    clock_gettime(CLOCK_MONOTONIC, &job->timestamp);
-    job->state = PENDING;
-    job->canvas_id = 0;
-
-    if (append(thread_pool->jobs, job, true) != 0) {
-        return -3;
-    }
-    pthread_cond_signal(&thread_pool->jobs_updated);
-    return 0;
-}
-
-void handle_rpc_return(struct promise* job, struct system* sys) {
-    char* cmd = job->cmd;
-    char* ret_val = job->ret_val;
-    struct node* session_node = get_session(sys, &job->pid);
-    if (session_node == NULL) {
-        return;
-    }
-    struct session* session = session_node->data;
-    struct user* user = get_session_user(sys, session);
-
-    // get_session already holds user->sessions->mutex;
-    // no additional lock needed.
-
-    if (ret_val != NULL) {
-        // Handle disconnection: No write
-        if (strcmp(cmd, "Disconnect") == 0) {
-            pthread_mutex_unlock(&user->sessions->mutex);
-            return;
-        }
-
-        // Write to S2C FIFO
-        write(session->s2c, ret_val, strlen(ret_val));
-
-        if (strncmp(ret_val, "Reject ", 7) == 0) {
-            // Login unsuccessful, disconnect the session
-            job->ret_val = NULL;
-            free(ret_val);
-
-            // Add the job to the job list for the thread to wait ~1s
-            // before unregistering the session
-            struct promise* disconn_job = malloc(sizeof(*disconn_job));
-            if (disconn_job == NULL) {
-                // If fail to create the job, unregister the session
-                unregister_session(session, sys, false);
-                pthread_mutex_unlock(&user->sessions->mutex);
-                return;
-            }
-
-            disconn_job->pid = session->pid;
-            disconn_job->cmd = NULL;
-            disconn_job->ret_val = NULL;
-            clock_gettime(CLOCK_MONOTONIC, &disconn_job->timestamp);
-            disconn_job->state = PENDING;
-
-            pthread_mutex_unlock(&user->sessions->mutex);
-
-            if (append(sys->disconnection_timeout->jobs, disconn_job, true)
-                != 0) {
-
-                free(disconn_job);
-                session_node = get_session(sys, &job->pid);
-                if (session_node == NULL) {
-                    return;
-                }
-                session = session_node->data;
-                user = get_session_user(sys, session);
-                unregister_session(session, sys, false);
-                pthread_mutex_unlock(&user->sessions->mutex);
-                return;
-            }
-            // Signal the disconnection thread of the new job
-            pthread_cond_signal(&sys->disconnection_timeout->jobs_updated);
-            return;
-        }
-
-        job->ret_val = NULL;
-        free(ret_val);
-    }
-    pthread_mutex_unlock(&user->sessions->mutex);
-}
-
 struct promise* next_job(struct thread_pool* thread_pool,
     struct system* sys) {
 
-    struct linked_list* blocked_pid = new_list();
+    struct linked_list* blocked_pid = new_list();       // linked_list<pid_w>
     if (blocked_pid == NULL) {
         perror("new_list");
         return NULL;
@@ -247,23 +152,9 @@ struct promise* next_job(struct thread_pool* thread_pool,
 
         switch (job->state) {
             case PENDING: {
-                if (get(id_wrapper_node, blocked_pid, &job->pid) == NULL) {
-                    struct id_wrapper* id_wrapper =
-                        malloc(sizeof(struct id_wrapper));
-                    if (id_wrapper == NULL) {
-                        perror("malloc");
-                        foreach(blocked_pid, free_id_wrapper, false);
-                        free_list(blocked_pid);
-                        return NULL;
-                    }
-                    // Pid is always positive
-                    id_wrapper->id = (size_t) job->pid;
-                    if (append(blocked_pid, id_wrapper, false) != 0) {
-                        perror("append");
-                        foreach(blocked_pid, free_id_wrapper, false);
-                        free_list(blocked_pid);
-                        return NULL;
-                    }
+                // Block all responses to this client for unfinished jobs
+                if (add_pid_node(blocked_pid, job->pid) == false) {
+                    return NULL;
                 }
                 if (todo == NULL) {
                     // Job not yet handled, return the job to handle it
@@ -273,23 +164,9 @@ struct promise* next_job(struct thread_pool* thread_pool,
                 break;
             }
             case PRIORITY_PENDING: {
-                if (get(id_wrapper_node, blocked_pid, &job->pid) == NULL) {
-                    struct id_wrapper* id_wrapper =
-                        malloc(sizeof(struct id_wrapper));
-                    if (id_wrapper == NULL) {
-                        perror("malloc");
-                        foreach(blocked_pid, free_id_wrapper, false);
-                        free_list(blocked_pid);
-                        return NULL;
-                    }
-                    // Pid is always positive
-                    id_wrapper->id = (size_t) job->pid;
-                    if (append(blocked_pid, id_wrapper, false) != 0) {
-                        perror("append");
-                        foreach(blocked_pid, free_id_wrapper, false);
-                        free_list(blocked_pid);
-                        return NULL;
-                    }
+                // Block all responses to this client for unfinished jobs
+                if (add_pid_node(blocked_pid, job->pid) == false) {
+                    return NULL;
                 }
                 if (todo == NULL) {
                     // Job not yet handled, return the job to handle it
@@ -300,8 +177,7 @@ struct promise* next_job(struct thread_pool* thread_pool,
             }
             case RESOLVED: {
                 // Job already serviced; send the response then remove it
-                size_t pid = (size_t) job->pid;
-                if (get(id_wrapper_node, blocked_pid, &pid) != NULL) {
+                if (get(pid_wrapper_node, blocked_pid, &job->pid) != NULL) {
                     // The session is waiting for a previous job to finish
                     break;
                 }
@@ -313,24 +189,9 @@ struct promise* next_job(struct thread_pool* thread_pool,
                 break;
             }
             default: {
-                // Job is being proceeded
-                if (get(id_wrapper_node, blocked_pid, &job->pid) == NULL) {
-                    struct id_wrapper* id_wrapper =
-                        malloc(sizeof(struct id_wrapper));
-                    if (id_wrapper == NULL) {
-                        perror("malloc");
-                        foreach(blocked_pid, free_id_wrapper, false);
-                        free_list(blocked_pid);
-                        return NULL;
-                    }
-                    // Pid is always positive
-                    id_wrapper->id = (size_t) job->pid;
-                    if (append(blocked_pid, id_wrapper, false) != 0) {
-                        perror("append");
-                        foreach(blocked_pid, free_id_wrapper, false);
-                        free_list(blocked_pid);
-                        return NULL;
-                    }
+                // Block all responses to this client for unfinished jobs
+                if (add_pid_node(blocked_pid, job->pid) == false) {
+                    return NULL;
                 }
                 break;
             }
@@ -362,11 +223,10 @@ void* run_thread(void* args) {
         struct user* user = get_session_user(sys, session);
         pthread_mutex_unlock(&user->sessions->mutex);
 
-        // jobs will not be updated/used when it is RUNNING
-        pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
-
         // Lock in the user and handle the job
         if (job->cmd != NULL && strcmp(job->cmd, "Disconnect") == 0) {
+            // jobs will not be updated/used when it is RUNNING
+            pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
             // Disconnection requires the user to be locked
             if (pthread_mutex_trylock(&user->mutex) == 0) {
                 handle_rpc(sys, session, job);
@@ -385,6 +245,8 @@ void* run_thread(void* args) {
                 usleep(100);
             }
         } else {
+            // jobs will not be updated/used when it is RUNNING
+            pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
             // Other commands from the same users can run in parallel
             handle_rpc(sys, session, job);
 
@@ -514,4 +376,95 @@ size_t get_canvas_id(struct system* sys, char* cmd) {
         }
     }
     return 0;
+}
+
+void handle_rpc_return(struct promise* job, struct system* sys) {
+    char* cmd = job->cmd;
+    char* ret_val = job->ret_val;
+    struct node* session_node = get_session(sys, &job->pid);
+    if (session_node == NULL) {
+        return;
+    }
+    struct session* session = session_node->data;
+    struct user* user = get_session_user(sys, session);
+
+    // get_session already holds user->sessions->mutex;
+    // no additional lock needed.
+
+    if (ret_val != NULL) {
+        // Handle disconnection: No write
+        if (strcmp(cmd, "Disconnect") == 0) {
+            pthread_mutex_unlock(&user->sessions->mutex);
+            return;
+        }
+
+        // Write to S2C FIFO
+        write(session->s2c, ret_val, strlen(ret_val));
+
+        if (strncmp(ret_val, "Reject ", 7) == 0) {
+            // Login unsuccessful, disconnect the session
+            job->ret_val = NULL;
+            free(ret_val);
+
+            // Add the job to the job list for the thread to wait ~1s
+            // before unregistering the session
+            struct promise* disconn_job = malloc(sizeof(*disconn_job));
+            if (disconn_job == NULL) {
+                // If fail to create the job, unregister the session
+                unregister_session(session, sys, false);
+                pthread_mutex_unlock(&user->sessions->mutex);
+                return;
+            }
+
+            disconn_job->pid = session->pid;
+            disconn_job->cmd = NULL;
+            disconn_job->ret_val = NULL;
+            clock_gettime(CLOCK_MONOTONIC, &disconn_job->timestamp);
+            disconn_job->state = PENDING;
+
+            pthread_mutex_unlock(&user->sessions->mutex);
+
+            if (append(sys->disconnection_timeout->jobs, disconn_job, true)
+                != 0) {
+
+                free(disconn_job);
+                session_node = get_session(sys, &job->pid);
+                if (session_node == NULL) {
+                    return;
+                }
+                session = session_node->data;
+                user = get_session_user(sys, session);
+                unregister_session(session, sys, false);
+                pthread_mutex_unlock(&user->sessions->mutex);
+                return;
+            }
+            // Signal the disconnection thread of the new job
+            pthread_cond_signal(&sys->disconnection_timeout->jobs_updated);
+            return;
+        }
+
+        job->ret_val = NULL;
+        free(ret_val);
+    }
+    pthread_mutex_unlock(&user->sessions->mutex);
+}
+
+bool add_pid_node(struct linked_list* list, pid_t pid) {
+    if (get(pid_wrapper_node, list, &pid) == NULL) {
+        struct pid_wrapper* id_wrapper = malloc(sizeof(struct pid_wrapper));
+        if (id_wrapper == NULL) {
+            perror("malloc");
+            foreach(list, free_id_wrapper, false);
+            free_list(list);
+            return false;
+        }
+        id_wrapper->id = pid;
+        if (append(list, id_wrapper, false) != 0) {
+            perror("append");
+            foreach(list, free_id_wrapper, false);
+            free_list(list);
+            return false;
+        }
+    }
+    return true;
 }

@@ -32,5 +32,7 @@ void* run_disconnection(void* args);
 // helpers
 
 size_t get_canvas_id(struct system* sys, char* cmd);
+void handle_rpc_return(struct promise* job, struct system* sys);
+bool add_pid_node(struct linked_list* list, pid_t pid);
 
 #endif //P2_SERVER_THREAD_POOL_H

@@ -72,6 +72,10 @@ struct id_wrapper {
     size_t id;
 };
 
+struct pid_wrapper {
+    pid_t id;
+};
+
 // System
 
 /*
