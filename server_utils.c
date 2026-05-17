@@ -10,7 +10,6 @@
 #include <animate/animate.h>
 
 #include "server_access_check.h"
-#include "server_shutdown.h"
 #include "server_type.h"
 
 // Linked List Utils
@@ -124,7 +123,8 @@ void remove_node(struct linked_list* list, struct node* node, bool lock) {
     }
 }
 
-void remove_node_no_free(struct linked_list* list, struct node* node, bool lock) {
+void remove_node_no_free(struct linked_list* list, struct node* node,
+    bool lock) {
     if (list == NULL || node == NULL) {
         return;
     }

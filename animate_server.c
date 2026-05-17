@@ -14,7 +14,6 @@
 #include "server_shutdown.h"
 #include "server_type.h"
 #include "server_utils.h"
-#include "server_handler.h"
 #include "server_thread_pool.h"
 
 int fds[2];

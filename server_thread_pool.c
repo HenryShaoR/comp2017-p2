@@ -144,7 +144,8 @@ void handle_rpc_return(struct promise* job, struct system* sys) {
     struct session* session = session_node->data;
     struct user* user = get_session_user(sys, session);
 
-    // get_session already holds user->sessions->mutex; no additional lock needed.
+    // get_session already holds user->sessions->mutex;
+    // no additional lock needed.
 
     if (ret_val != NULL) {
         // Handle disconnection: No write

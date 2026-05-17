@@ -15,7 +15,6 @@
 #include "server_access_check.h"
 #include "server_client_manager.h"
 #include "server_shutdown.h"
-#include "server_thread_pool.h"
 #include "server_type.h"
 #include "server_utils.h"
 

@@ -1,7 +1,5 @@
 #include "server_access_check.h"
 
-#include <pthread.h>
-
 #include "server_utils.h"
 
 bool canvas_permission(const struct canvas_wrapper* canvas,
