@@ -546,7 +546,6 @@ void place_barrier(struct system* sys, struct promise* barrier_job) {
     }
     free(barrier_job->ret_val);
     barrier_job->ret_val = NULL;
-    barrier_job->state = EFFECTIVE;
 }
 
 bool remove_barrier_jobs(struct system* sys, struct canvas_wrapper* canvas,

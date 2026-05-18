@@ -1338,7 +1338,6 @@ void share_canvas(char** args, struct system* sys,
 void barrier(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-
     pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
 
     if (job_deferred(sys, job)) {
@@ -1416,6 +1415,8 @@ void barrier(char** args, struct system* sys,
         asprintf(&job->ret_val, "0\n");
         return;
     }
+    // Some clients have not issued a barrier
+    job->state = EFFECTIVE;
 
     pthread_mutex_unlock(&sys->canvases->mutex);
     pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
