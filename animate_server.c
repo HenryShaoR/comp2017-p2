@@ -202,8 +202,8 @@ struct system* init(size_t pool_size) {
     load_users(sys);
 
     // Initialise and start threads
-    start_thread_pool(sys->thread_pool, run_thread, sys);
-    start_thread_pool(sys->disconnection_timeout, run_disconnection, sys);
+    start_thread_pool(sys->thread_pool, rpc_thread, sys);
+    start_thread_pool(sys->disconnection_timeout, reject_thread, sys);
 
     return sys;
 }

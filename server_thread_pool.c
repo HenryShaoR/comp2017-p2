@@ -71,12 +71,11 @@ void destroy_thread_pool(struct thread_pool* thread_pool) {
     free(thread_pool);
 }
 
-int add_job(struct system* sys, struct thread_pool* thread_pool, pid_t pid,
-    const char* cmd) {
+int add_job(struct system* sys, pid_t pid, const char* cmd) {
 
     // thread_pool->jobs->mutex must be locked
 
-    if (sys == NULL || thread_pool == NULL) {
+    if (sys == NULL) {
         return -3;
     }
 
@@ -101,17 +100,17 @@ int add_job(struct system* sys, struct thread_pool* thread_pool, pid_t pid,
     job->state = PENDING;
     free(cmd_cpy2);
 
-    if (append(thread_pool->jobs, job, false) != 0) {
+    if (append(sys->thread_pool->jobs, job, false) != 0) {
         free(job);
         free(cmd_cpy);
         return -3;
     }
-    pthread_cond_signal(&thread_pool->jobs_updated);
+    pthread_cond_signal(&sys->thread_pool->jobs_updated);
     return 0;
 }
 
-struct promise* next_job(struct thread_pool* thread_pool,
-    struct system* sys) {
+struct promise* next_rpc_job(struct system* sys) {
+    struct thread_pool* thread_pool = sys->thread_pool;
 
     struct linked_list* blocked_pid = new_list();       // linked_list<pid_w>
     if (blocked_pid == NULL) {
@@ -201,12 +200,47 @@ struct promise* next_job(struct thread_pool* thread_pool,
     }
 }
 
+struct promise* next_reject_job(struct system* sys) {
+    // Single-threaded
+    struct thread_pool* thread_pool = sys->disconnection_timeout;
+    pthread_mutex_lock(&thread_pool->jobs->mutex);
+    struct node* curr = thread_pool->jobs->head;
+    while (true) {
+        if (curr == NULL) {
+            // When there is no job to handle, wait for the next new job
+            pthread_cond_wait(&thread_pool->jobs_updated,
+                &thread_pool->jobs->mutex);
+            // Re-iterate the job list
+            curr = thread_pool->jobs->head;
+            continue;
+        }
+
+        struct node* next = curr->next;
+        struct promise* job = curr->data;
+
+        switch (job->state) {
+            case PENDING: {
+                job->state = RUNNING;
+                return job;
+            }
+            case RESOLVED: {
+                remove_node(thread_pool->jobs, curr, false);
+                free(job);
+                break;
+            }
+            default: break;
+        }
+        // Check the next job
+        curr = next;
+    }
+}
+
 // concrete resolve_promise functions
 
-void* run_thread(void* args) {
+void* rpc_thread(void* args) {
     struct system* sys = args;
     while (1) {
-        struct promise* job = next_job(sys->thread_pool, sys);
+        struct promise* job = next_rpc_job(sys);
         if (job == NULL) {
             // Error getting the next job
             return NULL;
@@ -265,10 +299,11 @@ void* run_thread(void* args) {
     }
 }
 
-void* run_disconnection(void* args) {
+void* reject_thread(void* args) {
+    // Single-threaded
     struct system* sys = args;
     while (1) {
-        struct promise* job = next_job(sys->disconnection_timeout, sys);
+        struct promise* job = next_reject_job(sys);
         if (job == NULL) {
             // Error getting the next job
             return NULL;

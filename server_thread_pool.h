@@ -23,11 +23,11 @@ struct thread_pool* init_thread_pool(size_t size);
 void start_thread_pool(struct thread_pool* thread_pool, resolve_promise fn,
     struct system* sys);
 void destroy_thread_pool(struct thread_pool* thread_pool);
-int add_job(struct system* sys, struct thread_pool* thread_pool, pid_t pid,
-    const char* cmd);
-struct promise* next_job(struct thread_pool* thread_pool, struct system* sys);
-void* run_thread(void* args);
-void* run_disconnection(void* args);
+int add_job(struct system* sys, pid_t pid, const char* cmd);
+struct promise* next_rpc_job(struct system* sys);
+struct promise* next_reject_job(struct system* sys);
+void* rpc_thread(void* args);
+void* reject_thread(void* args);
 
 // helpers
 
