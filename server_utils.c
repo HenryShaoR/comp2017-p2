@@ -326,6 +326,13 @@ bool pid_wrapper_node(const void* data, const void* id) {
     return wrapper->id == *uid;
 }
 
+bool id_pair_node(const void* data, const void* id) {
+    struct id_pair* wrapper = (struct id_pair*) data;
+    struct id_pair* pair = (struct id_pair*) id;
+
+    return wrapper->pid == pair->pid && wrapper->cid == pair->cid;
+}
+
 bool session_node(const void* data, const void* id) {
     struct session* wrapper = (struct session*) data;
     pid_t* wrapper_id = (pid_t*) id;
@@ -452,79 +459,6 @@ int parse_bool(const char* str, bool* ret) {
 
 // Barrier
 
-bool job_deferred(struct system* sys, struct promise* job) {
-    // thread_pool->jobs->mutex must be locked
-    if (job->state == PRIORITY_RUNNING) {
-        // The job is a high priority job (a job before a barrier)
-        return false;
-    }
-
-    bool is_barrier = strncmp(job->cmd, "barrier ", 8) == 0;
-
-    struct node* curr = sys->thread_pool->jobs->head;
-
-    while (curr != NULL && curr->data != job) {
-        struct promise* curr_job = curr->data;
-
-        if (!is_barrier && curr_job->canvas_id == job->canvas_id && (
-            curr_job->state == PRIORITY_PENDING ||
-            curr_job->state == PRIORITY_RUNNING)) {
-            // The new job is deferred until all prioritised jobs are clear
-            job->state = DEFERRED;
-            return true;
-        }
-
-        if (curr_job->canvas_id == job->canvas_id &&
-            curr_job->pid == job->pid &&
-            curr_job->state == EFFECTIVE) {
-            // The new job is deferred until the barrier placed by the same
-            // client is resolved
-            job->state = DEFERRED;
-            return true;
-        }
-
-        curr = curr->next;
-    }
-    return false;
-}
-
-void undo_defer(struct system* sys, size_t canvas_id) {
-    // thread_pool->jobs->mutex must be locked
-
-    // Check if there are outstanding prioritised jobs
-    struct node* curr = sys->thread_pool->jobs->head;
-    while (curr != NULL) {
-        struct promise* curr_job = curr->data;
-        if (curr_job->canvas_id == canvas_id && (
-            curr_job->state == EFFECTIVE ||
-            curr_job->state == PRIORITY_PENDING ||
-            curr_job->state == PRIORITY_RUNNING)) {
-            // Jobs remain deferred if there are outstanding prioritised jobs
-            return;
-        }
-        curr = curr->next;
-    }
-    // Update deferred jobs to pending
-    int updated = 0;
-    curr = sys->thread_pool->jobs->head;
-    while (curr != NULL) {
-        struct promise* curr_job = curr->data;
-        if (curr_job->canvas_id == canvas_id &&
-            curr_job->state == DEFERRED) {
-
-            curr_job->state = PENDING;
-            updated++;
-        }
-        curr = curr->next;
-    }
-    // Wakeup thread(s) to process pending job(s)
-    if (updated > 1) {
-        pthread_cond_broadcast(&sys->thread_pool->jobs_updated);
-    } else if (updated == 1) {
-        pthread_cond_signal(&sys->thread_pool->jobs_updated);
-    }
-}
-
 void place_barrier(struct system* sys, struct promise* barrier_job) {
     // thread_pool->jobs->mutex must be locked
     struct node* curr = sys->thread_pool->jobs->head;
@@ -536,11 +470,7 @@ void place_barrier(struct system* sys, struct promise* barrier_job) {
             // For every jobs that is requested by the same client
             // and same canvas, set it to PRIORITY as other jobs
             // on the canvas cannot start without it being finished
-            if (curr_job->state == PENDING) {
-                curr_job->state = PRIORITY_PENDING;
-            } else if (curr_job->state == RUNNING) {
-                curr_job->state = PRIORITY_RUNNING;
-            }
+            curr_job->priority = true;
         }
         curr = curr->next;
     }
@@ -621,7 +551,6 @@ bool remove_barrier_jobs(struct system* sys, struct canvas_wrapper* canvas,
         remove_node(canvas->barrier_issued, head, false);
     }
 
-    undo_defer(sys, canvas->id);
     return true;
 }
 

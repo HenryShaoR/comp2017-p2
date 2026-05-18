@@ -185,12 +185,6 @@ void destroy_canvas(char** args, struct system* sys,
     struct session* session, struct promise* job) {
 
     
-    pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-    if (job_deferred(sys, job)) {
-        pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
-        return;
-    }
-    pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
 
     size_t canvas_id = 0;
 
@@ -472,12 +466,6 @@ void destroy_sprite(char** args, struct system* sys,
 void place_sprite(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-    pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-    if (job_deferred(sys, job)) {
-        pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
-        return;
-    }
-    pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
 
     size_t canvas_id = 0;
     size_t sprite_id = 0;
@@ -580,12 +568,6 @@ void place_sprite(char** args, struct system* sys,
 void placement_up(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-    pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-    if (job_deferred(sys, job)) {
-        pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
-        return;
-    }
-    pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
 
     size_t placement_id = 0;
 
@@ -627,12 +609,6 @@ void placement_up(char** args, struct system* sys,
 void placement_down(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-    pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-    if (job_deferred(sys, job)) {
-        pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
-        return;
-    }
-    pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
 
     size_t placement_id = 0;
 
@@ -674,12 +650,6 @@ void placement_down(char** args, struct system* sys,
 void placement_top(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-    pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-    if (job_deferred(sys, job)) {
-        pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
-        return;
-    }
-    pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
 
     size_t placement_id = 0;
 
@@ -721,12 +691,6 @@ void placement_top(char** args, struct system* sys,
 void placement_bottom(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-    pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-    if (job_deferred(sys, job)) {
-        pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
-        return;
-    }
-    pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
 
     size_t placement_id = 0;
 
@@ -768,12 +732,6 @@ void placement_bottom(char** args, struct system* sys,
 void destroy_placement(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-    pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-    if (job_deferred(sys, job)) {
-        pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
-        return;
-    }
-    pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
 
     size_t placement_id = 0;
 
@@ -955,12 +913,6 @@ void disconnect(char** args, struct system* sys,
 void generate(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-    pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-    if (job_deferred(sys, job)) {
-        pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
-        return;
-    }
-    pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
 
     size_t canvas_id = 0;
     char* filename = NULL;
@@ -1157,12 +1109,6 @@ void generate(char** args, struct system* sys,
 void share_canvas(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-    pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-    if (job_deferred(sys, job)) {
-        pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
-        return;
-    }
-    pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
 
     size_t canvas_id = 0;
 
@@ -1337,14 +1283,6 @@ void share_canvas(char** args, struct system* sys,
 
 void barrier(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
-
-    pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-
-    if (job_deferred(sys, job)) {
-        pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
-        return;
-    }
-    pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
 
     size_t canvas_id = 0;
 

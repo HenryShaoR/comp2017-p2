@@ -34,5 +34,7 @@ void* reject_thread(void* args);
 size_t get_canvas_id(struct system* sys, char* cmd);
 void handle_rpc_return(struct promise* job, struct system* sys);
 bool add_pid_node(struct linked_list* list, pid_t pid);
+bool add_id_node(struct linked_list* list, size_t id);
+bool add_id_pair_node(struct linked_list* list, pid_t pid, size_t cid);
 
 #endif //P2_SERVER_THREAD_POOL_H

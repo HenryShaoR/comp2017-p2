@@ -79,7 +79,7 @@ int add_job(struct system* sys, pid_t pid, const char* cmd) {
         return -3;
     }
 
-    struct promise* job = malloc(sizeof(*job));
+    struct promise* job = malloc(sizeof(struct promise));
     char* cmd_cpy = malloc(strlen(cmd) + 1);
     char* cmd_cpy2 = malloc(strlen(cmd) + 1);
     if (job == NULL || cmd_cpy == NULL || cmd_cpy2 == NULL) {
@@ -96,6 +96,8 @@ int add_job(struct system* sys, pid_t pid, const char* cmd) {
     job->cmd = cmd_cpy;
     job->ret_val = NULL;
     clock_gettime(CLOCK_MONOTONIC, &job->timestamp);
+    job->priority = false;
+    job->is_barrier = strncmp("barrier ", cmd, 8) == 0;
     job->canvas_id = get_canvas_id(sys, cmd_cpy2);
     job->state = PENDING;
     free(cmd_cpy2);
@@ -113,7 +115,12 @@ struct promise* next_rpc_job(struct system* sys) {
     struct thread_pool* thread_pool = sys->thread_pool;
 
     struct linked_list* blocked_pid = new_list();       // linked_list<pid_w>
-    if (blocked_pid == NULL) {
+    struct linked_list* blocked_cid = new_list();       // linked_list<id_w>
+    struct linked_list* barrier_pair = new_list();      // linked_list<id_pair>
+    if (blocked_pid == NULL || blocked_cid == NULL || barrier_pair == NULL) {
+        free_list(blocked_pid);
+        free_list(blocked_cid);
+        free_list(barrier_pair);
         perror("new_list");
         return NULL;
     }
@@ -128,6 +135,10 @@ struct promise* next_rpc_job(struct system* sys) {
                 // Found a pending job, return the job
                 foreach(blocked_pid, free_id_wrapper, false);
                 free_list(blocked_pid);
+                foreach(blocked_cid, free_id_wrapper, false);
+                free_list(blocked_cid);
+                foreach(barrier_pair, free_id_wrapper, false);
+                free_list(barrier_pair);
                 return todo;
             }
             // When there is no job to handle, wait for the next new job
@@ -135,11 +146,22 @@ struct promise* next_rpc_job(struct system* sys) {
                 &thread_pool->jobs->mutex);
             // Re-iterate the job list
             curr = thread_pool->jobs->head;
-            // Reset the blocked list
+            // Reset the lists
             foreach(blocked_pid, free_id_wrapper, false);
             free_list(blocked_pid);
             blocked_pid = new_list();
-            if (blocked_pid == NULL) {
+            foreach(blocked_cid, free_id_wrapper, false);
+            free_list(blocked_cid);
+            blocked_cid = new_list();
+            foreach(barrier_pair, free_id_wrapper, false);
+            free_list(barrier_pair);
+            barrier_pair = new_list();
+            if (blocked_pid == NULL || blocked_cid == NULL ||
+                barrier_pair == NULL) {
+
+                free_list(blocked_pid);
+                free_list(blocked_cid);
+                free_list(barrier_pair);
                 perror("new_list");
                 return NULL;
             }
@@ -155,21 +177,33 @@ struct promise* next_rpc_job(struct system* sys) {
                 if (add_pid_node(blocked_pid, job->pid) == false) {
                     return NULL;
                 }
+                if (!job->priority) {
+                    // Check if the non-priority job should be deferred
+                    if (get(id_wrapper_node, blocked_cid, &job->canvas_id)
+                        != NULL) {
+                        // The canvas has unfinished jobs before barriers
+                        // Job should be deferred
+                        break;
+                    }
+                    struct id_pair curr_pair = {
+                        .cid = job->canvas_id,
+                        .pid = job->pid,
+                    };
+                    if (job->is_barrier &&
+                        get(id_pair_node, barrier_pair, &curr_pair) != NULL) {
+                        // The another barrier is placed on the same canvas by
+                        // the same user, defer the later one
+                        break;
+                    }
+                } else {
+                    // Add the canvas id into the priority list
+                    if (add_id_node(blocked_cid, job->canvas_id) == false) {
+                        return NULL;
+                    }
+                }
                 if (todo == NULL) {
                     // Job not yet handled, return the job to handle it
                     job->state = RUNNING;
-                    todo = job;
-                }
-                break;
-            }
-            case PRIORITY_PENDING: {
-                // Block all responses to this client for unfinished jobs
-                if (add_pid_node(blocked_pid, job->pid) == false) {
-                    return NULL;
-                }
-                if (todo == NULL) {
-                    // Job not yet handled, return the job to handle it
-                    job->state = PRIORITY_RUNNING;
                     todo = job;
                 }
                 break;
@@ -187,6 +221,18 @@ struct promise* next_rpc_job(struct system* sys) {
                 free(job);
                 break;
             }
+            case EFFECTIVE: {
+                // Add effective barriers in the barrier list
+                if (add_id_pair_node(barrier_pair, job->pid, job->canvas_id)
+                    == false) {
+                    return NULL;
+                }
+                // Block all responses to this client for unfinished jobs
+                if (add_pid_node(blocked_pid, job->pid) == false) {
+                    return NULL;
+                }
+                break;
+            }
             default: {
                 // Block all responses to this client for unfinished jobs
                 if (add_pid_node(blocked_pid, job->pid) == false) {
@@ -202,7 +248,7 @@ struct promise* next_rpc_job(struct system* sys) {
 
 struct promise* next_reject_job(struct system* sys) {
     // Single-threaded
-    struct thread_pool* thread_pool = sys->disconnection_timeout;
+    struct thread_pool* thread_pool = sys->reject_singleton;
     pthread_mutex_lock(&thread_pool->jobs->mutex);
     struct node* curr = thread_pool->jobs->head;
     while (true) {
@@ -288,10 +334,6 @@ void* rpc_thread(void* args) {
             if (job->state == RUNNING) {
                 job->state = RESOLVED;
             }
-            if (job->state == PRIORITY_RUNNING) {
-                job->state = RESOLVED;
-                undo_defer(sys, job->canvas_id);
-            }
             pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
 
             pthread_cond_broadcast(&sys->thread_pool->jobs_updated);
@@ -312,8 +354,8 @@ void* reject_thread(void* args) {
         if (session_node == NULL) {
             // Session is already disconnected
             job->state = RESOLVED;
-            pthread_mutex_unlock(&sys->disconnection_timeout->jobs->mutex);
-            pthread_cond_signal(&sys->disconnection_timeout->jobs_updated);
+            pthread_mutex_unlock(&sys->reject_singleton->jobs->mutex);
+            pthread_cond_signal(&sys->reject_singleton->jobs_updated);
             continue;
         }
         struct session* session = session_node->data;
@@ -338,20 +380,20 @@ void* reject_thread(void* args) {
             // Already unregistered by another path
             pthread_mutex_unlock(&user->mutex);
             job->state = RESOLVED;
-            pthread_mutex_unlock(&sys->disconnection_timeout->jobs->mutex);
-            pthread_cond_signal(&sys->disconnection_timeout->jobs_updated);
+            pthread_mutex_unlock(&sys->reject_singleton->jobs->mutex);
+            pthread_cond_signal(&sys->reject_singleton->jobs_updated);
             continue;
         }
         struct session* valid_session = check_node->data;
         struct user* valid_user = get_session_user(sys, valid_session);
         unregister_session(valid_session, sys, false);
-        pthread_mutex_unlock(&sys->disconnection_timeout->jobs->mutex);
+        pthread_mutex_unlock(&sys->reject_singleton->jobs->mutex);
         pthread_mutex_unlock(&valid_user->sessions->mutex);
         pthread_mutex_unlock(&user->mutex);
 
         // Notify the disconnection thread pool of the completed job
         job->state = RESOLVED;
-        pthread_cond_signal(&sys->disconnection_timeout->jobs_updated);
+        pthread_cond_signal(&sys->reject_singleton->jobs_updated);
     }
 }
 
@@ -443,26 +485,29 @@ void handle_rpc_return(struct promise* job, struct system* sys) {
 
             // Add the job to the job list for the thread to wait ~1s
             // before unregistering the session
-            struct promise* disconn_job = malloc(sizeof(*disconn_job));
-            if (disconn_job == NULL) {
+            struct promise* reject_job = malloc(sizeof(struct promise));
+            if (reject_job == NULL) {
                 // If fail to create the job, unregister the session
                 unregister_session(session, sys, false);
                 pthread_mutex_unlock(&user->sessions->mutex);
                 return;
             }
 
-            disconn_job->pid = session->pid;
-            disconn_job->cmd = NULL;
-            disconn_job->ret_val = NULL;
-            clock_gettime(CLOCK_MONOTONIC, &disconn_job->timestamp);
-            disconn_job->state = PENDING;
+            reject_job->pid = session->pid;
+            reject_job->cmd = NULL;
+            reject_job->ret_val = NULL;
+            clock_gettime(CLOCK_MONOTONIC, &reject_job->timestamp);
+            reject_job->priority = false;
+            reject_job->is_barrier = false;
+            reject_job->state = PENDING;
+            reject_job->canvas_id = 0;
 
             pthread_mutex_unlock(&user->sessions->mutex);
 
-            if (append(sys->disconnection_timeout->jobs, disconn_job, true)
+            if (append(sys->reject_singleton->jobs, reject_job, true)
                 != 0) {
 
-                free(disconn_job);
+                free(reject_job);
                 session_node = get_session(sys, &job->pid);
                 if (session_node == NULL) {
                     return;
@@ -473,8 +518,8 @@ void handle_rpc_return(struct promise* job, struct system* sys) {
                 pthread_mutex_unlock(&user->sessions->mutex);
                 return;
             }
-            // Signal the disconnection thread of the new job
-            pthread_cond_signal(&sys->disconnection_timeout->jobs_updated);
+            // Signal the rejection thread of the new job
+            pthread_cond_signal(&sys->reject_singleton->jobs_updated);
             return;
         }
 
@@ -500,6 +545,50 @@ bool add_pid_node(struct linked_list* list, pid_t pid) {
             free_list(list);
             return false;
         }
+    }
+    return true;
+}
+
+bool add_id_node(struct linked_list* list, size_t id) {
+    if (get(id_wrapper_node, list, &id) == NULL) {
+        struct id_wrapper* id_wrapper = malloc(sizeof(struct id_wrapper));
+        if (id_wrapper == NULL) {
+            perror("malloc");
+            foreach(list, free_id_wrapper, false);
+            free_list(list);
+            return false;
+        }
+        id_wrapper->id = id;
+        if (append(list, id_wrapper, false) != 0) {
+            perror("append");
+            foreach(list, free_id_wrapper, false);
+            free_list(list);
+            return false;
+        }
+    }
+    return true;
+}
+
+bool add_id_pair_node(struct linked_list* list, pid_t pid, size_t cid) {
+    struct id_pair* id_pair = malloc(sizeof(struct id_pair));
+    if (id_pair == NULL) {
+        perror("malloc");
+        foreach(list, free_id_wrapper, false);
+        free_list(list);
+        return false;
+    }
+    id_pair->pid = pid;
+    id_pair->cid = cid;
+    if (get(id_pair_node, list, id_pair) == NULL) {
+        if (append(list, id_pair, false) != 0) {
+            free(id_pair);
+            foreach(list, free_id_wrapper, false);
+            free_list(list);
+            perror("append");
+            return false;
+        }
+    } else {
+        free(id_pair);
     }
     return true;
 }

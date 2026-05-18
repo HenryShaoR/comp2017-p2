@@ -79,7 +79,7 @@ void shutdown(struct system* sys) {
 
     // Stop all threads
     destroy_thread_pool(sys->thread_pool);
-    destroy_thread_pool(sys->disconnection_timeout);
+    destroy_thread_pool(sys->reject_singleton);
 
     // Clean up data storage and system
     foreach(sys->users, free_user, true);

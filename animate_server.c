@@ -179,7 +179,7 @@ struct system* init(size_t pool_size) {
     sys->canvases = canvases;
     sys->sprites = sprites;
     sys->thread_pool = init_thread_pool(pool_size);
-    sys->disconnection_timeout = init_thread_pool(1);
+    sys->reject_singleton = init_thread_pool(1);
     sys->user_id = 1;
     sys->canvas_id = 1;
     sys->sprite_id = 1;
@@ -190,7 +190,7 @@ struct system* init(size_t pool_size) {
     pthread_mutex_init(&sys->placement_id_mutex, NULL);
 
     // Allocate thread pools (no threads started yet)
-    if (sys->thread_pool == NULL || sys->disconnection_timeout == NULL) {
+    if (sys->thread_pool == NULL || sys->reject_singleton == NULL) {
         perror("init_thread_pool");
         shutdown(sys);
         exit(1);
@@ -203,7 +203,7 @@ struct system* init(size_t pool_size) {
 
     // Initialise and start threads
     start_thread_pool(sys->thread_pool, rpc_thread, sys);
-    start_thread_pool(sys->disconnection_timeout, reject_thread, sys);
+    start_thread_pool(sys->reject_singleton, reject_thread, sys);
 
     return sys;
 }

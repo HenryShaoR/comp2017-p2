@@ -76,23 +76,23 @@ struct pid_wrapper {
     pid_t id;
 };
 
+struct id_pair {
+    pid_t pid;
+    size_t cid;
+};
+
 // System
 
 /*
  State transitions:
     PENDING -> RUNNING -> RESOLVED
  or PENDING -> RUNNING -> EFFECTIVE (barrier only) -> RESOLVED
- or PENDING -> RUNNING -barrier-> DEFERRED -> PENDING -> RUNNING -> RESOLVED
- or PENDING -> RUNNING -barrier removed-> PRIORITY_RUNNING -> RESOLVED
- or PENDING -barrier removed-> PRIORITY_PENDING -> PRIORITY_RUNNING -> RESOLVED
+ or PENDING -> RUNNING -> EFFECTIVE -current is last-> RUNNING -> RESOLVED
 */
 enum promise_state {
     PENDING,
     RUNNING,
-    PRIORITY_PENDING,
-    PRIORITY_RUNNING,
     EFFECTIVE,
-    DEFERRED,
     RESOLVED,
 };
 
@@ -101,6 +101,8 @@ struct promise {
     char* cmd;                              // heap, Nullable
     char* ret_val;                          // heap, Nullable
     struct timespec timestamp;
+    bool priority;
+    bool is_barrier;
     enum promise_state state;
     size_t canvas_id;                       // 0: Invalid/not canvas-related
 };
@@ -121,7 +123,7 @@ struct system {
     struct linked_list* canvases;           // linked_list<canvas_wrapper>
     struct linked_list* sprites;            // linked_list<sprite_wrapper>
     struct thread_pool* thread_pool;
-    struct thread_pool* disconnection_timeout;
+    struct thread_pool* reject_singleton;
     size_t user_id;
     size_t canvas_id;
     size_t sprite_id;
