@@ -221,22 +221,18 @@ struct promise* next_rpc_job(struct system* sys) {
                 free(job);
                 break;
             }
-            case EFFECTIVE: {
-                // Add effective barriers in the barrier list
-                if (add_id_pair_node(barrier_pair, job->pid, job->canvas_id)
-                    == false) {
-                    return NULL;
-                }
-                // Block all responses to this client for unfinished jobs
-                if (add_pid_node(blocked_pid, job->pid) == false) {
-                    return NULL;
-                }
-                break;
-            }
             default: {
+                // case EFFECTIVE or RUNNING:
                 // Block all responses to this client for unfinished jobs
                 if (add_pid_node(blocked_pid, job->pid) == false) {
                     return NULL;
+                }
+                // Add EFFECTIVE/RUNNING barriers in the barrier list
+                if (job->is_barrier) {
+                    if (add_id_pair_node(barrier_pair, job->pid,
+                            job->canvas_id) == false) {
+                        return NULL;
+                    }
                 }
                 break;
             }
