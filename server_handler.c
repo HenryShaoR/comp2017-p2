@@ -905,7 +905,31 @@ void disconnect(char** args, struct system* sys,
     struct session* session, struct promise* job) {
 
     (void) args;
+    // Close the session FIFOs and free resources
     unregister_session(session, sys, true);
+
+    pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
+    pthread_mutex_lock(&sys->canvases->mutex);
+
+    bool released = false;
+    struct node* canvas_node = sys->canvases->head;
+
+    while (canvas_node != NULL) {
+        // Release all barriers placed by the disconnecting client
+        struct canvas_wrapper* canvas = canvas_node->data;
+        if (remove_barrier_jobs(sys, canvas, 0)) {
+            released = true;
+        }
+        canvas_node = canvas_node->next;
+    }
+
+    pthread_mutex_unlock(&sys->canvases->mutex);
+    pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
+
+    if (released) {
+        pthread_cond_broadcast(&sys->thread_pool->jobs_updated);
+    }
+
     free(job->ret_val);
     asprintf(&job->ret_val, "0\n");
 }
