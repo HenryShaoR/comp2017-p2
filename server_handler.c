@@ -1363,9 +1363,6 @@ void barrier(char** args, struct system* sys,
         return;
     }
 
-    // Make the barrier effective and prioritise jobs before from the client
-    place_barrier(sys, job);
-
     // Try to remove the barriers if the client is the last on with
     // access to the canvas to issue a barrier
     if (remove_barrier_jobs(sys, canvas, 0)) {

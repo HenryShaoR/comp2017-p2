@@ -171,7 +171,7 @@ struct promise* next_rpc_job(struct system* sys) {
         struct node* next = curr->next;
         struct promise* job = curr->data;
 
-        if (job->priority) {
+        if (job->priority && job->state != RESOLVED) {
             // Add the canvas id of the priority job into the priority list
             if (add_id_node(blocked_cid, job->canvas_id) == false) {
                 return NULL;
@@ -180,7 +180,7 @@ struct promise* next_rpc_job(struct system* sys) {
 
         switch (job->state) {
             case PENDING: {
-                // Block all responses to this client for unfinished jobs
+                // Add this client to response block list for unfinished jobs
                 if (add_pid_node(blocked_pid, job->pid) == false) {
                     return NULL;
                 }
@@ -197,6 +197,7 @@ struct promise* next_rpc_job(struct system* sys) {
                         break;
                     }
                     // No EFFECTIVE/RUNNING barriers from the current user
+
                     // Check for unfinished jobs before the previous barrier
                     // from the user
                     if (get(id_wrapper_node, blocked_cid, &job->canvas_id)
@@ -228,7 +229,7 @@ struct promise* next_rpc_job(struct system* sys) {
             }
             default: {
                 // case EFFECTIVE or RUNNING:
-                // Block all responses to this client for unfinished jobs
+                // Add this client to response block list for unfinished jobs
                 if (add_pid_node(blocked_pid, job->pid) == false) {
                     return NULL;
                 }

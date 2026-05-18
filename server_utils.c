@@ -337,7 +337,15 @@ bool session_node(const void* data, const void* id) {
     struct session* wrapper = (struct session*) data;
     pid_t* wrapper_id = (pid_t*) id;
 
-    return (int) (wrapper->pid == *wrapper_id);
+    return wrapper->pid == *wrapper_id;
+}
+
+bool barrier_job_node(const void* a, const void* b) {
+    struct promise* promise_a = (struct promise*) a;
+    struct promise* promise_b = (struct promise*) b;
+
+    return promise_a->pid == promise_b->pid &&
+        promise_a->canvas_id == promise_b->canvas_id;
 }
 
 int user_node(const void* data, const void* id) {
@@ -459,25 +467,6 @@ int parse_bool(const char* str, bool* ret) {
 
 // Barrier
 
-void place_barrier(struct system* sys, struct promise* barrier_job) {
-    // thread_pool->jobs->mutex must be locked
-    struct node* curr = sys->thread_pool->jobs->head;
-
-    while (curr != NULL && curr->data != barrier_job) {
-        struct promise* curr_job = curr->data;
-        if (curr_job->pid == barrier_job->pid &&
-            curr_job->canvas_id == barrier_job->canvas_id) {
-            // For every jobs that is requested by the same client
-            // and same canvas, set it to PRIORITY as other jobs
-            // on the canvas cannot start without it being finished
-            curr_job->priority = true;
-        }
-        curr = curr->next;
-    }
-    free(barrier_job->ret_val);
-    barrier_job->ret_val = NULL;
-}
-
 bool remove_barrier_jobs(struct system* sys, struct canvas_wrapper* canvas,
     pid_t exclude_pid) {
 
@@ -531,17 +520,37 @@ bool remove_barrier_jobs(struct system* sys, struct canvas_wrapper* canvas,
         return false;
     }
 
-    // Resolve all barriers
-    struct node* curr = sys->thread_pool->jobs->head;
+    // Store all EFFECTIVE barrier jobs
+    bool barrier_reached = false;
+
+    // Find all EFFECTIVE barriers on the canvas and
+    // prioritise jobs before them
+    struct node* curr = sys->thread_pool->jobs->tail;
     while (curr != NULL) {
         struct promise* job = curr->data;
-        if (job->state == EFFECTIVE && job->canvas_id == canvas->id) {
-            // Resolve barrier jobs
+        if (job->canvas_id != canvas->id) {
+            // Skip jobs are not related to the canvas the barrier guards
+            curr = curr->prev;
+            continue;
+        }
+
+        if (job->state == EFFECTIVE) {
+            // Resolve EFFECTIVE barriers and mark the starting point of
+            // prioritising jobs
             free(job->ret_val);
             asprintf(&job->ret_val, "0\n");
             job->state = RESOLVED;
+            barrier_reached = true;
+        } else if (job->is_barrier && job->state == RUNNING) {
+            // DO NOT resolve the RUNNING barriers to avoid using it
+            // after being freed by another thread in next_rpc_job
+            barrier_reached = true;
+        } else if (barrier_reached) {
+            // A barrier is placed and resolved on the same canvas after it
+            // => prioritise this job
+            job->priority = true;
         }
-        curr = curr->next;
+        curr = curr->prev;
     }
 
     // Remove all barriers from the canvas

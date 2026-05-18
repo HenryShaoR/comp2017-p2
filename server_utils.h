@@ -45,6 +45,7 @@ bool id_wrapper_node(const void* data, const void* id);
 bool pid_wrapper_node(const void* data, const void* id);
 bool id_pair_node(const void* data, const void* id);
 bool session_node(const void* data, const void* id);
+bool barrier_job_node(const void* data, const void* id);
 int user_node(const void* data, const void* id);
 
 // Parsers
@@ -58,7 +59,6 @@ int parse_bool(const char* str, bool* ret);
 
 // Barrier
 
-void place_barrier(struct system* sys, struct promise* barrier_job);
 bool remove_barrier_jobs(struct system* sys, struct canvas_wrapper* canvas,
     pid_t exclude_pid);
 void remove_pid_barrier(struct system* sys, pid_t pid);
