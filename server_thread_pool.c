@@ -171,34 +171,39 @@ struct promise* next_rpc_job(struct system* sys) {
         struct node* next = curr->next;
         struct promise* job = curr->data;
 
+        if (job->priority) {
+            // Add the canvas id of the priority job into the priority list
+            if (add_id_node(blocked_cid, job->canvas_id) == false) {
+                return NULL;
+            }
+        }
+
         switch (job->state) {
             case PENDING: {
                 // Block all responses to this client for unfinished jobs
                 if (add_pid_node(blocked_pid, job->pid) == false) {
                     return NULL;
                 }
-                if (!job->priority) {
-                    // Check if the non-priority job should be deferred
+                if (job->canvas_id != 0 && !job->priority) {
+                    // Check if the non-priority canvas-related
+                    // job should be deferred
+                    struct id_pair curr_pair = {
+                        .cid = job->canvas_id,
+                        .pid = job->pid,
+                    };
+                    if (get(id_pair_node, barrier_pair, &curr_pair) != NULL) {
+                        // A barrier has been placed on the same canvas by
+                        // the same user, defer the job
+                        break;
+                    }
+                    // No EFFECTIVE/RUNNING barriers from the current user
+                    // Check for unfinished jobs before the previous barrier
+                    // from the user
                     if (get(id_wrapper_node, blocked_cid, &job->canvas_id)
                         != NULL) {
                         // The canvas has unfinished jobs before barriers
                         // Job should be deferred
                         break;
-                    }
-                    struct id_pair curr_pair = {
-                        .cid = job->canvas_id,
-                        .pid = job->pid,
-                    };
-                    if (job->is_barrier &&
-                        get(id_pair_node, barrier_pair, &curr_pair) != NULL) {
-                        // The another barrier is placed on the same canvas by
-                        // the same user, defer the later one
-                        break;
-                    }
-                } else {
-                    // Add the canvas id into the priority list
-                    if (add_id_node(blocked_cid, job->canvas_id) == false) {
-                        return NULL;
                     }
                 }
                 if (todo == NULL) {
