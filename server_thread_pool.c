@@ -246,23 +246,11 @@ struct promise* next_reject_job(struct system* sys) {
             continue;
         }
 
-        struct node* next = curr->next;
         struct promise* job = curr->data;
 
-        switch (job->state) {
-            case PENDING: {
-                job->state = RUNNING;
-                return job;
-            }
-            case RESOLVED: {
-                remove_node(thread_pool->jobs, curr, false);
-                free(job);
-                break;
-            }
-            default: break;
-        }
-        // Check the next job
-        curr = next;
+        remove_node(thread_pool->jobs, curr, false);
+        pthread_mutex_unlock(&thread_pool->jobs->mutex);
+        return job;
     }
 }
 
@@ -338,9 +326,7 @@ void* reject_thread(void* args) {
         struct node* session_node = get_session(sys, &job->pid);
         if (session_node == NULL) {
             // Session is already disconnected
-            job->state = RESOLVED;
-            pthread_mutex_unlock(&sys->reject_singleton->jobs->mutex);
-            pthread_cond_signal(&sys->reject_singleton->jobs_updated);
+            free(job);
             continue;
         }
         struct session* session = session_node->data;
@@ -364,21 +350,17 @@ void* reject_thread(void* args) {
         if (check_node == NULL) {
             // Already unregistered by another path
             pthread_mutex_unlock(&user->mutex);
-            job->state = RESOLVED;
-            pthread_mutex_unlock(&sys->reject_singleton->jobs->mutex);
-            pthread_cond_signal(&sys->reject_singleton->jobs_updated);
+            free(job);
             continue;
         }
         struct session* valid_session = check_node->data;
         struct user* valid_user = get_session_user(sys, valid_session);
         unregister_session(valid_session, sys, false);
-        pthread_mutex_unlock(&sys->reject_singleton->jobs->mutex);
         pthread_mutex_unlock(&valid_user->sessions->mutex);
         pthread_mutex_unlock(&user->mutex);
 
-        // Notify the disconnection thread pool of the completed job
-        job->state = RESOLVED;
-        pthread_cond_signal(&sys->reject_singleton->jobs_updated);
+        // Job completed, free the job
+        free(job);
     }
 }
 
