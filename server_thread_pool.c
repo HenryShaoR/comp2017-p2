@@ -172,13 +172,13 @@ struct promise* next_rpc_job(struct system* sys) {
                     return NULL;
                 }
 
-                if (job->canvas_id != 0) {
+                if (job->canvas_id != 0 && !job->is_barrier) {
                     if (get(id_wrapper_node, blocked_cid, &job->canvas_id)
                         != NULL) {
                         // The canvas has unfinished jobs before barriers
                         // Job should be deferred
                         break;
-                        }
+                    }
 
                     if (job->priority) {
                         // Add the canvas id of the priority job
