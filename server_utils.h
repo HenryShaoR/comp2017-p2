@@ -43,7 +43,6 @@ bool sprite_wrapper_node(const void* data, const void* id);
 bool placement_wrapper_node(const void* data, const void* id);
 bool id_wrapper_node(const void* data, const void* id);
 bool pid_wrapper_node(const void* data, const void* id);
-bool id_pair_node(const void* data, const void* id);
 bool session_node(const void* data, const void* id);
 bool barrier_job_node(const void* data, const void* id);
 int user_node(const void* data, const void* id);

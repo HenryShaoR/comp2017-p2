@@ -76,11 +76,6 @@ struct pid_wrapper {
     pid_t id;
 };
 
-struct id_pair {
-    pid_t pid;
-    size_t cid;
-};
-
 // System
 
 /*

@@ -116,11 +116,9 @@ struct promise* next_rpc_job(struct system* sys) {
 
     struct linked_list* blocked_pid = new_list();       // linked_list<pid_w>
     struct linked_list* blocked_cid = new_list();       // linked_list<id_w>
-    struct linked_list* barrier_pair = new_list();      // linked_list<id_pair>
-    if (blocked_pid == NULL || blocked_cid == NULL || barrier_pair == NULL) {
+    if (blocked_pid == NULL || blocked_cid == NULL) {
         free_list(blocked_pid);
         free_list(blocked_cid);
-        free_list(barrier_pair);
         perror("new_list");
         return NULL;
     }
@@ -137,8 +135,6 @@ struct promise* next_rpc_job(struct system* sys) {
                 free_list(blocked_pid);
                 foreach(blocked_cid, free_id_wrapper, false);
                 free_list(blocked_cid);
-                foreach(barrier_pair, free_id_wrapper, false);
-                free_list(barrier_pair);
                 return todo;
             }
             // When there is no job to handle, wait for the next new job
@@ -153,15 +149,9 @@ struct promise* next_rpc_job(struct system* sys) {
             foreach(blocked_cid, free_id_wrapper, false);
             free_list(blocked_cid);
             blocked_cid = new_list();
-            foreach(barrier_pair, free_id_wrapper, false);
-            free_list(barrier_pair);
-            barrier_pair = new_list();
-            if (blocked_pid == NULL || blocked_cid == NULL ||
-                barrier_pair == NULL) {
-
+            if (blocked_pid == NULL || blocked_cid == NULL) {
                 free_list(blocked_pid);
                 free_list(blocked_cid);
-                free_list(barrier_pair);
                 perror("new_list");
                 return NULL;
             }
@@ -171,42 +161,34 @@ struct promise* next_rpc_job(struct system* sys) {
         struct node* next = curr->next;
         struct promise* job = curr->data;
 
-        if (job->priority && job->state != RESOLVED) {
-            // Add the canvas id of the priority job into the priority list
-            if (add_id_node(blocked_cid, job->canvas_id) == false) {
-                return NULL;
-            }
-        }
-
         switch (job->state) {
             case PENDING: {
-                // Add this client to response block list for unfinished jobs
+                if (get(pid_wrapper_node, blocked_pid, &job->pid) != NULL) {
+                    // The session is waiting for a previous job to finish
+                    break;
+                }
+                // Add this client to block list for unfinished jobs
                 if (add_pid_node(blocked_pid, job->pid) == false) {
                     return NULL;
                 }
-                if (job->canvas_id != 0 && !job->priority) {
-                    // Check if the non-priority canvas-related
-                    // job should be deferred
-                    struct id_pair curr_pair = {
-                        .cid = job->canvas_id,
-                        .pid = job->pid,
-                    };
-                    if (get(id_pair_node, barrier_pair, &curr_pair) != NULL) {
-                        // A barrier has been placed on the same canvas by
-                        // the same user, defer the job
-                        break;
-                    }
-                    // No EFFECTIVE/RUNNING barriers from the current user
 
-                    // Check for unfinished jobs before the previous barrier
-                    // from the user
+                if (job->canvas_id != 0) {
                     if (get(id_wrapper_node, blocked_cid, &job->canvas_id)
                         != NULL) {
                         // The canvas has unfinished jobs before barriers
                         // Job should be deferred
                         break;
+                        }
+
+                    if (job->priority) {
+                        // Add the canvas id of the priority job
+                        // into the priority list
+                        if (add_id_node(blocked_cid, job->canvas_id) == false) {
+                            return NULL;
+                        }
                     }
                 }
+
                 if (todo == NULL) {
                     // Job not yet handled, return the job to handle it
                     job->state = RUNNING;
@@ -229,14 +211,15 @@ struct promise* next_rpc_job(struct system* sys) {
             }
             default: {
                 // case EFFECTIVE or RUNNING:
-                // Add this client to response block list for unfinished jobs
+                // Add this client to block list for unfinished jobs
                 if (add_pid_node(blocked_pid, job->pid) == false) {
                     return NULL;
                 }
-                // Add EFFECTIVE/RUNNING barriers in the barrier list
-                if (job->is_barrier) {
-                    if (add_id_pair_node(barrier_pair, job->pid,
-                            job->canvas_id) == false) {
+
+                if (job->canvas_id != 0 && job->priority) {
+                    // Add the canvas id of the priority job
+                    // into the priority list
+                    if (add_id_node(blocked_cid, job->canvas_id) == false) {
                         return NULL;
                     }
                 }
@@ -567,30 +550,6 @@ bool add_id_node(struct linked_list* list, size_t id) {
             free_list(list);
             return false;
         }
-    }
-    return true;
-}
-
-bool add_id_pair_node(struct linked_list* list, pid_t pid, size_t cid) {
-    struct id_pair* id_pair = malloc(sizeof(struct id_pair));
-    if (id_pair == NULL) {
-        perror("malloc");
-        foreach(list, free_id_wrapper, false);
-        free_list(list);
-        return false;
-    }
-    id_pair->pid = pid;
-    id_pair->cid = cid;
-    if (get(id_pair_node, list, id_pair) == NULL) {
-        if (append(list, id_pair, false) != 0) {
-            free(id_pair);
-            foreach(list, free_id_wrapper, false);
-            free_list(list);
-            perror("append");
-            return false;
-        }
-    } else {
-        free(id_pair);
     }
     return true;
 }

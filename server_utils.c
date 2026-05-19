@@ -326,13 +326,6 @@ bool pid_wrapper_node(const void* data, const void* id) {
     return wrapper->id == *uid;
 }
 
-bool id_pair_node(const void* data, const void* id) {
-    struct id_pair* wrapper = (struct id_pair*) data;
-    struct id_pair* pair = (struct id_pair*) id;
-
-    return wrapper->pid == pair->pid && wrapper->cid == pair->cid;
-}
-
 bool session_node(const void* data, const void* id) {
     struct session* wrapper = (struct session*) data;
     pid_t* wrapper_id = (pid_t*) id;
@@ -545,7 +538,7 @@ bool remove_barrier_jobs(struct system* sys, struct canvas_wrapper* canvas,
             // DO NOT resolve the RUNNING barriers to avoid using it
             // after being freed by another thread in next_rpc_job
             barrier_reached = true;
-        } else if (barrier_reached) {
+        } else if (!job->is_barrier && barrier_reached) {
             // A barrier is placed and resolved on the same canvas after it
             // => prioritise this job
             job->priority = true;
