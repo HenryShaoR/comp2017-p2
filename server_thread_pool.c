@@ -72,7 +72,6 @@ void destroy_thread_pool(struct thread_pool* thread_pool) {
 }
 
 int add_job(struct system* sys, pid_t pid, const char* cmd) {
-
     // thread_pool->jobs->mutex must be locked
 
     if (sys == NULL) {

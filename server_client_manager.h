@@ -18,7 +18,6 @@
 void register_session(struct system* sys, int conn_fd);
 void unregister_user(struct user* user, struct system* sys);
 void unregister_session(struct session* session, struct system* sys, bool lock);
-void add_disconnect_job(struct system* sys, pid_t pid);
 void unregister_terminated_sessions(struct system* sys);
 void process_messages(pid_t pid, struct system* sys);
 

@@ -259,17 +259,6 @@ void unregister_session(struct session* session, struct system* sys,
     }
 }
 
-void add_disconnect_job(struct system* sys, pid_t pid) {
-    // Unregister session
-    char* cmd = malloc(strlen("Disconnect") + 1);
-    if (cmd == NULL) {
-        perror("malloc");
-        return;
-    }
-    strcpy(cmd, "Disconnect");
-    add_job(sys, pid, cmd);
-}
-
 void unregister_terminated_sessions(struct system* sys) {
     // Collect pids whose client process is no longer alive.
     struct linked_list* dead_pids = new_list();
@@ -313,7 +302,7 @@ void unregister_terminated_sessions(struct system* sys) {
         struct pid_wrapper* pid_wrapper = curr_dead_pid->data;
         pid_t pid = pid_wrapper->id;
         remove_pid_barrier(sys, pid);
-        add_disconnect_job(sys, pid);
+        add_job(sys, pid, "Disconnect");
         curr_dead_pid = curr_dead_pid->next;
     }
     pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
@@ -349,7 +338,7 @@ void process_messages(pid_t pid, struct system* sys) {
         perror("read c2s");
         // Unregister session
         pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-        add_disconnect_job(sys, pid);
+        add_job(sys, pid, "Disconnect");
         pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
         return;
     }
