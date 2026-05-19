@@ -417,7 +417,7 @@ uint64_t get_canvas_id(struct system* sys, char* cmd) {
             if (parse_uint64_t(placement_id_str, &placement_id) != 0) {
                 return 0;
             }
-            // sys->canvases->mutex is locked in handler
+            pthread_mutex_lock(&sys->canvases->mutex);
             struct node* placement_node =
                 get_placement(sys->canvases, &placement_id);
             if (placement_node == NULL) {
@@ -426,6 +426,7 @@ uint64_t get_canvas_id(struct system* sys, char* cmd) {
             }
             struct placement_wrapper* placement = placement_node->data;
             uint64_t canvas_id = placement->canvas->id;
+            pthread_mutex_unlock(&sys->canvases->mutex);
             return canvas_id;
         }
     }
