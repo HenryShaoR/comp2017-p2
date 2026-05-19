@@ -1,6 +1,7 @@
 #include "server_thread_pool.h"
 
 #include <pthread.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,6 +13,8 @@
 #include "server_shutdown.h"
 #include "server_type.h"
 #include "server_utils.h"
+
+extern volatile sig_atomic_t shutting_down;
 
 struct thread_pool* init_thread_pool(size_t size) {
     struct thread_pool* thread_pool = malloc(sizeof(struct thread_pool));
@@ -49,11 +52,9 @@ void destroy_thread_pool(struct thread_pool* thread_pool) {
         return;
     }
 
-    for (size_t i = 0; i < thread_pool->size; i++) {
-        if (thread_pool->threads[i] != 0) {
-            pthread_cancel(thread_pool->threads[i]);
-        }
-    }
+    // Wake up and terminate threads
+    pthread_cond_broadcast(&thread_pool->jobs_updated);
+    // Join threads
     for (size_t i = 0; i < thread_pool->size; i++) {
         if (thread_pool->threads[i] != 0) {
             (void) pthread_join(thread_pool->threads[i], NULL);
@@ -62,10 +63,6 @@ void destroy_thread_pool(struct thread_pool* thread_pool) {
 
     // Jobs are cancelled, no need to lock
     foreach(thread_pool->jobs, free_promise, false);
-    // Unlock mutex before destroying
-    if (pthread_mutex_trylock(&thread_pool->jobs->mutex) == 0) {
-        pthread_mutex_unlock(&thread_pool->jobs->mutex);
-    }
     free_list(thread_pool->jobs);
     free(thread_pool->threads);
     free(thread_pool);
@@ -126,6 +123,13 @@ struct promise* next_rpc_job(struct system* sys) {
     struct node* curr = thread_pool->jobs->head;
     struct promise* todo = NULL;
     while (true) {
+        if (shutting_down) {
+            free_list(blocked_pid);
+            free_list(blocked_cid);
+            pthread_mutex_unlock(&thread_pool->jobs->mutex);
+            return NULL;
+        }
+
         if (curr == NULL) {
             // Gone through all jobs
             if (todo != NULL) {
@@ -236,6 +240,11 @@ struct promise* next_reject_job(struct system* sys) {
     pthread_mutex_lock(&thread_pool->jobs->mutex);
     struct node* curr = thread_pool->jobs->head;
     while (true) {
+        if (shutting_down) {
+            pthread_mutex_unlock(&thread_pool->jobs->mutex);
+            return NULL;
+        }
+
         if (curr == NULL) {
             // When there is no job to handle, wait for the next new job
             pthread_cond_wait(&thread_pool->jobs_updated,

@@ -17,16 +17,22 @@
 #include "server_thread_pool.h"
 
 int fds[2];
+extern volatile sig_atomic_t shutting_down;
 
 // Initialisation
 
-static void on_sigusr1(int sig, siginfo_t* info, void* ptr) {
+void on_sigusr1(int sig, siginfo_t* info, void* ptr) {
     (void) sig;
     (void) ptr;
     int saved_errno = errno;
     pid_t client_pid = info->si_pid;
     write(fds[1], &client_pid, sizeof(client_pid));
     errno = saved_errno;
+}
+
+void on_sigint(int sig) {
+    (void) sig;
+    shutting_down = 1;
 }
 
 void setup_handler(struct system* sys) {
@@ -59,6 +65,17 @@ void setup_handler(struct system* sys) {
         close(fds[1]);
         shutdown(sys);
         perror("sigaction");
+        exit(1);
+    }
+
+    struct sigaction sa_shutdown = {0};
+    sa_shutdown.sa_handler = on_sigint;
+    sigemptyset(&sa_shutdown.sa_mask);
+    if (sigaction(SIGINT, &sa_shutdown, NULL) == -1) {
+        close(fds[0]);
+        close(fds[1]);
+        shutdown(sys);
+        perror("sigaction shutdown");
         exit(1);
     }
 }
@@ -238,6 +255,11 @@ void start(struct system* sys, int conn_fd) {
         // Timeout to check if a client terminates ungracefully.
         int n = epoll_wait(epoll_fd, events, EPOLL_MAX_EVENTS,
             HANDSHAKE_INTERVAL * 1000);
+
+        if (shutting_down) {
+            break;
+        }
+
         if (n == -1) {
             if (errno == EINTR) {
                 continue;
