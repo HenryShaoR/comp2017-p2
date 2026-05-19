@@ -10,16 +10,16 @@ struct node {
     void* data;
 };
 
-struct linked_list {
+struct queue {
     struct node* head;
     struct node* tail;
     size_t size;
 };
 
-struct linked_list* new_list();
-int enqueue(struct linked_list* list, void* new_data);
-struct node* dequeue(struct linked_list* list);
-void free_list(struct linked_list* list);
+struct queue* new_queue();
+int enqueue(struct queue* list, void* new_data);
+struct node* dequeue(struct queue* list);
+void free_queue(struct queue* list);
 
 bool startswith(const char* str, const char* prefix);
 

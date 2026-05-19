@@ -6,8 +6,8 @@
 #include <string.h>
 #include <unistd.h>
 
-struct linked_list* new_list() {
-    struct linked_list* list = malloc(sizeof(struct linked_list));
+struct queue* new_queue() {
+    struct queue* list = malloc(sizeof(struct queue));
     if (list == NULL) {
         return NULL;
     }
@@ -17,7 +17,7 @@ struct linked_list* new_list() {
     return list;
 }
 
-int enqueue(struct linked_list* list, void* new_data) {
+int enqueue(struct queue* list, void* new_data) {
     struct node* new_node = malloc(sizeof(struct node));
     if (!new_node) {
         return -3;
@@ -36,7 +36,7 @@ int enqueue(struct linked_list* list, void* new_data) {
     return 0;
 }
 
-struct node* dequeue(struct linked_list* list) {
+struct node* dequeue(struct queue* list) {
     if (list == NULL || list->head == NULL) {
         return NULL;
     }
@@ -53,7 +53,7 @@ struct node* dequeue(struct linked_list* list) {
     return head;
 }
 
-void free_list(struct linked_list* list) {
+void free_queue(struct queue* list) {
     if (list == NULL) {
         return;
     }

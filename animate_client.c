@@ -100,27 +100,27 @@ int main(int argc, char** argv, char** envp) {
         char* name;
         int len;
     } HANDLERS [HANDLERS_COUNT] = {
-        {"create_canvas",        13},
-        {"destroy_canvas",       14},
-        {"create_sprite",        13},
-        {"create_rectangle",     16},
-        {"create_circle",        13},
-        {"destroy_sprite",       14},
-        {"place_sprite",         12},
-        {"placement_up",         12},
-        {"placement_down",       14},
-        {"placement_top",        13},
-        {"placement_bottom",     16},
-        {"destroy_placement",    17},
-        {"set_animation_params", 20},
-        {"generate",             8},
-        {"share_canvas",         12},
-        {"barrier",              7},
+        {.name="create_canvas",        .len=13},
+        {.name="destroy_canvas",       .len=14},
+        {.name="create_sprite",        .len=13},
+        {.name="create_rectangle",     .len=16},
+        {.name="create_circle",        .len=13},
+        {.name="destroy_sprite",       .len=14},
+        {.name="place_sprite",         .len=12},
+        {.name="placement_up",         .len=12},
+        {.name="placement_down",       .len=14},
+        {.name="placement_top",        .len=13},
+        {.name="placement_bottom",     .len=16},
+        {.name="destroy_placement",    .len=17},
+        {.name="set_animation_params", .len=20},
+        {.name="generate",             .len=8},
+        {.name="share_canvas",         .len=12},
+        {.name="barrier",              .len=7},
     };
 
-    struct linked_list* requests = new_list();
+    struct queue* requests = new_queue();
     if (requests == NULL) {
-        perror("new_list");
+        perror("new_queue");
         exit(1);
     }
 
@@ -301,7 +301,7 @@ int main(int argc, char** argv, char** envp) {
             }
         }
     }
-    free_list(requests);
+    free_queue(requests);
     close(c2s_fd);
     close(s2c_fd);
     return status;
