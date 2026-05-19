@@ -588,12 +588,12 @@ void remove_pid_barrier(struct system* sys, pid_t pid) {
 
     pthread_mutex_lock(&sys->canvases->mutex);
 
-    // Cancel deferred jobs
+    // Cancel all barriers from this client
     struct node* curr = sys->thread_pool->jobs->head;
     while (curr != NULL) {
         struct node* next = curr->next;
         struct promise* job = curr->data;
-        if (job->pid == pid && job->state == EFFECTIVE) {
+        if (job->pid == pid && job->is_barrier) {
             free(job->cmd);
             free(job->ret_val);
             free(job);
