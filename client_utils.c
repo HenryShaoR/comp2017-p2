@@ -74,6 +74,17 @@ bool startswith(const char* str, const char* prefix) {
     return strncmp(str, prefix, strlen(prefix)) == 0;
 }
 
+char* trim_username(char* str) {
+    while (*str == ' ') {
+        str++;
+    }
+    char* end = str + strlen(str);
+    while (end > str && end[-1] == ' ') {
+        *--end = '\0';
+    }
+    return str;
+}
+
 int parse_size_t(const char* str, size_t* ret) {
     if (str == NULL || *str == '\0' || str[0] == '-') {
         return -2;

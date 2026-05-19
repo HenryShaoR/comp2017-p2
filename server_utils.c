@@ -350,6 +350,17 @@ int user_node(const void* data, const void* id) {
 
 // Parsers
 
+char* trim_spaces(char* str) {
+    while (*str == ' ') {
+        str++;
+    }
+    char* end = str + strlen(str);
+    while (end > str && end[-1] == ' ') {
+        *--end = '\0';
+    }
+    return str;
+}
+
 int split(const char* str, char **ret) {
     char* copy = strdup(str);
 

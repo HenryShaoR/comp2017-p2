@@ -49,6 +49,7 @@ int user_node(const void* data, const void* id);
 
 // Parsers
 
+char* trim_spaces(char* str);
 int split(const char* str, char** ret);
 void free_str_arr(char** arr, int len);
 int parse_color_t(const char* str, color_t* ret);

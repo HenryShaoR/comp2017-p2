@@ -258,8 +258,11 @@ int main(int argc, char** argv, char** envp) {
                         } else {
                             // If successful, display the welcome message
                             char* username = cmd + 6;
-                            // remove the \n
-                            username[strlen(username) - 1] = '\0';
+                            size_t len = strlen(username);
+                            if (len > 0 && username[len - 1] == '\n') {
+                                username[len - 1] = '\0';
+                            }
+                            username = trim_username(username);
                             printf("Welcome %s. Your balance is %s\n",
                                 username, response);
                             fflush(stdout);

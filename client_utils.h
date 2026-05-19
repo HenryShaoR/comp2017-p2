@@ -22,7 +22,7 @@ struct node* dequeue(struct queue* list);
 void free_queue(struct queue* list);
 
 bool startswith(const char* str, const char* prefix);
-
+char* trim_username(char* str);
 int parse_size_t(const char* str, size_t* ret);
 
 #endif //P2_CLIENT_UTILS_H

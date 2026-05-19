@@ -383,7 +383,7 @@ uint64_t get_canvas_id(struct system* sys, char* cmd) {
 
     for (int i = 0; i < CANVAS_RPC_COUNT; i++) {
         if (strncmp(cmd, CANVAS_RPC[i], strlen(CANVAS_RPC[i])) == 0) {
-            char* canvas_id_str = cmd + strlen(CANVAS_RPC[i]);
+            char* canvas_id_str = trim_spaces(cmd + strlen(CANVAS_RPC[i]));
             char* separator = strchr(canvas_id_str, ' ');
             if (separator != NULL) {
                 *separator = '\0';
@@ -400,7 +400,8 @@ uint64_t get_canvas_id(struct system* sys, char* cmd) {
     }
     for (int i = 0; i < PLACEMENT_RPC_COUNT; i++) {
         if (strncmp(cmd, PLACEMENT_RPC[i], strlen(PLACEMENT_RPC[i])) == 0) {
-            char* placement_id_str = cmd + strlen(PLACEMENT_RPC[i]);
+            char* placement_id_str =
+                trim_spaces(cmd + strlen(PLACEMENT_RPC[i]));
 
             uint64_t placement_id = 0;
 
