@@ -18,6 +18,11 @@
 #include "server_type.h"
 #include "server_utils.h"
 
+#define GENERATE_SUCCESS (0)
+#define GENERATE_DAT_ERR (1)
+#define GENERATE_MP4_ERR (2)
+#define GENERATE_INTERNAL_ERR (3)
+
 const struct handler HANDLERS[HANDLERS_COUNT] = {
     {"create_canvas",        create_canvas,        4},
     {"destroy_canvas",       destroy_canvas,       2},
@@ -183,8 +188,6 @@ void create_canvas(char** args, struct system* sys,
 
 void destroy_canvas(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
-
-    
 
     size_t canvas_id = 0;
 
@@ -466,7 +469,6 @@ void destroy_sprite(char** args, struct system* sys,
 void place_sprite(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-
     size_t canvas_id = 0;
     size_t sprite_id = 0;
     ssize_t x = 0;
@@ -568,7 +570,6 @@ void place_sprite(char** args, struct system* sys,
 void placement_up(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-
     size_t placement_id = 0;
 
     int err = parse_size_t(args[1], &placement_id);
@@ -608,7 +609,6 @@ void placement_up(char** args, struct system* sys,
 
 void placement_down(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
-
 
     size_t placement_id = 0;
 
@@ -650,7 +650,6 @@ void placement_down(char** args, struct system* sys,
 void placement_top(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-
     size_t placement_id = 0;
 
     int err = parse_size_t(args[1], &placement_id);
@@ -691,7 +690,6 @@ void placement_top(char** args, struct system* sys,
 void placement_bottom(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-
     size_t placement_id = 0;
 
     int err = parse_size_t(args[1], &placement_id);
@@ -731,7 +729,6 @@ void placement_bottom(char** args, struct system* sys,
 
 void destroy_placement(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
-
 
     size_t placement_id = 0;
 
@@ -937,7 +934,6 @@ void disconnect(char** args, struct system* sys,
 void generate(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-
     size_t canvas_id = 0;
     char* filename = NULL;
     size_t start = 0;
@@ -1031,7 +1027,7 @@ void generate(char** args, struct system* sys,
         int dat_fd = open(dat, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (dat_fd < 0) {
             // Fail to open dat file
-            _exit(1);
+            _exit(GENERATE_DAT_ERR);
         }
 
         // Store bytes
@@ -1043,7 +1039,7 @@ void generate(char** args, struct system* sys,
 
             if (bytes_written != frame_size) {
                 close(dat_fd);
-                _exit(1);
+                _exit(GENERATE_DAT_ERR);
             }
         }
         close(dat_fd);
@@ -1052,7 +1048,7 @@ void generate(char** args, struct system* sys,
         int log_fd = open(log, O_WRONLY | O_CREAT | O_TRUNC, 0644);
 
         if (log_fd < 0) {
-            _exit(2);
+            _exit(GENERATE_MP4_ERR);
         }
 
         // Set stdout and stderr to the log file
@@ -1060,7 +1056,7 @@ void generate(char** args, struct system* sys,
             dup2(log_fd, STDERR_FILENO) < 0) {
 
             close(log_fd);
-            _exit(2);
+            _exit(GENERATE_MP4_ERR);
         }
         close(log_fd);
 
@@ -1086,8 +1082,8 @@ void generate(char** args, struct system* sys,
         };
         execvp("ffmpeg", argv);
 
-        // ffmpeg error
-        _exit(2);
+        // exec error
+        _exit(GENERATE_INTERNAL_ERR);
     }
     // Free resources and unlock mutex immediately
     free(dat);
@@ -1107,22 +1103,27 @@ void generate(char** args, struct system* sys,
     waitpid(pid, &status, 0);
     if (WIFEXITED(status)) {
         switch (WEXITSTATUS(status)) {
-            case 0:
+            case GENERATE_SUCCESS: {
                 free(job->ret_val);
                 asprintf(&job->ret_val, "0 0 0\n");
                 break;
-            case 1:
+            }
+            case GENERATE_DAT_ERR: {
                 free(job->ret_val);
                 asprintf(&job->ret_val, "0 -1\n");
                 break;
-            case 2:
-                free(job->ret_val);
-                asprintf(&job->ret_val, "0 0 -1\n");
-                break;
-            default:
+            }
+            case GENERATE_INTERNAL_ERR: {
                 free(job->ret_val);
                 asprintf(&job->ret_val, "-3\n");
                 break;
+            }
+            default: {
+                // GENERATE_MP4_ERR or ffmpeg fail
+                free(job->ret_val);
+                asprintf(&job->ret_val, "0 0 -1\n");
+                break;
+            }
         }
         return;
     }
@@ -1132,7 +1133,6 @@ void generate(char** args, struct system* sys,
 
 void share_canvas(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
-
 
     size_t canvas_id = 0;
 
