@@ -15,7 +15,7 @@
  */
 
 #define CANVAS_RPC_COUNT (4)
-#define PLACEMENT_RPC_COUNT (5)
+#define PLACEMENT_RPC_COUNT (6)
 
 typedef void* (*resolve_promise) (void* arg);
 

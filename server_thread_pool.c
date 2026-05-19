@@ -379,6 +379,7 @@ uint64_t get_canvas_id(struct system* sys, char* cmd) {
         "placement_top ",
         "placement_bottom ",
         "destroy_placement ",
+        "set_animation_params ",
     };
 
     for (int i = 0; i < CANVAS_RPC_COUNT; i++) {
