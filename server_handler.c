@@ -189,9 +189,9 @@ void create_canvas(char** args, struct system* sys,
 void destroy_canvas(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-    size_t canvas_id = 0;
+    uint64_t canvas_id = 0;
 
-    int err = parse_size_t(args[1], &canvas_id);
+    int err = parse_uint64_t(args[1], &canvas_id);
 
     if (err != 0) {
         free(job->ret_val);
@@ -418,9 +418,9 @@ void create_circle(char** args, struct system* sys,
 void destroy_sprite(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-    size_t sprite_id = 0;
+    uint64_t sprite_id = 0;
 
-    int err = parse_size_t(args[1], &sprite_id);
+    int err = parse_uint64_t(args[1], &sprite_id);
 
     if (err != 0) {
         free(job->ret_val);
@@ -469,13 +469,13 @@ void destroy_sprite(char** args, struct system* sys,
 void place_sprite(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-    size_t canvas_id = 0;
-    size_t sprite_id = 0;
+    uint64_t canvas_id = 0;
+    uint64_t sprite_id = 0;
     ssize_t x = 0;
     ssize_t y = 0;
 
-    int err1 = parse_size_t(args[1], &canvas_id);
-    int err2 = parse_size_t(args[2], &sprite_id);
+    int err1 = parse_uint64_t(args[1], &canvas_id);
+    int err2 = parse_uint64_t(args[2], &sprite_id);
     int err3 = parse_ssize_t(args[3], &x);
     int err4 = parse_ssize_t(args[4], &y);
 
@@ -570,9 +570,9 @@ void place_sprite(char** args, struct system* sys,
 void placement_up(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-    size_t placement_id = 0;
+    uint64_t placement_id = 0;
 
-    int err = parse_size_t(args[1], &placement_id);
+    int err = parse_uint64_t(args[1], &placement_id);
 
     if (err != 0) {
         free(job->ret_val);
@@ -610,9 +610,9 @@ void placement_up(char** args, struct system* sys,
 void placement_down(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-    size_t placement_id = 0;
+    uint64_t placement_id = 0;
 
-    int err = parse_size_t(args[1], &placement_id);
+    int err = parse_uint64_t(args[1], &placement_id);
 
     if (err != 0) {
         free(job->ret_val);
@@ -650,9 +650,9 @@ void placement_down(char** args, struct system* sys,
 void placement_top(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-    size_t placement_id = 0;
+    uint64_t placement_id = 0;
 
-    int err = parse_size_t(args[1], &placement_id);
+    int err = parse_uint64_t(args[1], &placement_id);
 
     if (err != 0) {
         free(job->ret_val);
@@ -690,9 +690,9 @@ void placement_top(char** args, struct system* sys,
 void placement_bottom(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-    size_t placement_id = 0;
+    uint64_t placement_id = 0;
 
-    int err = parse_size_t(args[1], &placement_id);
+    int err = parse_uint64_t(args[1], &placement_id);
 
     if (err != 0) {
         free(job->ret_val);
@@ -730,9 +730,9 @@ void placement_bottom(char** args, struct system* sys,
 void destroy_placement(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-    size_t placement_id = 0;
+    uint64_t placement_id = 0;
 
-    int err = parse_size_t(args[1], &placement_id);
+    int err = parse_uint64_t(args[1], &placement_id);
 
     if (err != 0) {
         free(job->ret_val);
@@ -779,13 +779,13 @@ void destroy_placement(char** args, struct system* sys,
 void set_animation_params(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-    size_t placement_id = 0;
+    uint64_t placement_id = 0;
     ssize_t vx = 0;
     ssize_t vy = 0;
     ssize_t ax = 0;
     ssize_t ay = 0;
 
-    int err1 = parse_size_t(args[1], &placement_id);
+    int err1 = parse_uint64_t(args[1], &placement_id);
     int err2 = parse_ssize_t(args[2], &vx);
     int err3 = parse_ssize_t(args[3], &vy);
     int err4 = parse_ssize_t(args[4], &ax);
@@ -934,13 +934,13 @@ void disconnect(char** args, struct system* sys,
 void generate(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-    size_t canvas_id = 0;
+    uint64_t canvas_id = 0;
     char* filename = NULL;
     size_t start = 0;
     size_t end = 0;
     size_t rate = 0;
 
-    int err1 = parse_size_t(args[1], &canvas_id);
+    int err1 = parse_uint64_t(args[1], &canvas_id);
     filename =              args[2];
     int err2 = parse_size_t(args[3], &start);
     int err3 = parse_size_t(args[4], &end);
@@ -1134,9 +1134,9 @@ void generate(char** args, struct system* sys,
 void share_canvas(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-    size_t canvas_id = 0;
+    uint64_t canvas_id = 0;
 
-    int err = parse_size_t(args[1], &canvas_id);
+    int err = parse_uint64_t(args[1], &canvas_id);
 
     if (err != 0) {
         free(job->ret_val);
@@ -1308,9 +1308,9 @@ void share_canvas(char** args, struct system* sys,
 void barrier(char** args, struct system* sys, 
     struct session* session, struct promise* job) {
 
-    size_t canvas_id = 0;
+    uint64_t canvas_id = 0;
 
-    if (parse_size_t(args[1], &canvas_id) != 0) {
+    if (parse_uint64_t(args[1], &canvas_id) != 0) {
         // canvas id cannot be parsed
         free(job->ret_val);
         asprintf(&job->ret_val, "-2\n");
@@ -1343,8 +1343,7 @@ void barrier(char** args, struct system* sys,
     }
 
     // Record this session to have issued a barrier.
-    // Construct the id wrapper
-    struct id_wrapper* barrier = malloc(sizeof(struct id_wrapper));
+    struct pid_wrapper* barrier = malloc(sizeof(struct pid_wrapper));
     if (barrier == NULL) {
         pthread_mutex_unlock(&sys->canvases->mutex);
         pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
@@ -1352,7 +1351,7 @@ void barrier(char** args, struct system* sys,
         asprintf(&job->ret_val, "-3\n");
         return;
     }
-    barrier->id = (size_t) session->pid;
+    barrier->id = session->pid;
     // Add the wrapper into barrier list
     if (append(canvas->barrier_issued, barrier, false) != 0) {
         free(barrier);

@@ -366,7 +366,7 @@ void* reject_thread(void* args) {
 
 // helpers
 
-size_t get_canvas_id(struct system* sys, char* cmd) {
+uint64_t get_canvas_id(struct system* sys, char* cmd) {
     const char* CANVAS_RPC[CANVAS_RPC_COUNT] = {
         "place_sprite ",
         "generate ",
@@ -389,9 +389,9 @@ size_t get_canvas_id(struct system* sys, char* cmd) {
                 *separator = '\0';
             }
 
-            size_t canvas_id = 0;
+            uint64_t canvas_id = 0;
 
-            if (parse_size_t(canvas_id_str, &canvas_id) != 0) {
+            if (parse_uint64_t(canvas_id_str, &canvas_id) != 0) {
                 return 0;
             }
 
@@ -402,9 +402,9 @@ size_t get_canvas_id(struct system* sys, char* cmd) {
         if (strncmp(cmd, PLACEMENT_RPC[i], strlen(PLACEMENT_RPC[i])) == 0) {
             char* placement_id_str = cmd + strlen(PLACEMENT_RPC[i]);
 
-            size_t placement_id = 0;
+            uint64_t placement_id = 0;
 
-            if (parse_size_t(placement_id_str, &placement_id) != 0) {
+            if (parse_uint64_t(placement_id_str, &placement_id) != 0) {
                 return 0;
             }
             // sys->canvases->mutex is locked in handler
@@ -415,7 +415,7 @@ size_t get_canvas_id(struct system* sys, char* cmd) {
                 return 0;
             }
             struct placement_wrapper* placement = placement_node->data;
-            size_t canvas_id = placement->canvas->id;
+            uint64_t canvas_id = placement->canvas->id;
             return canvas_id;
         }
     }
@@ -516,7 +516,7 @@ bool add_pid_node(struct linked_list* list, pid_t pid) {
     return true;
 }
 
-bool add_id_node(struct linked_list* list, size_t id) {
+bool add_id_node(struct linked_list* list, uint64_t id) {
     if (get(id_wrapper_node, list, &id) == NULL) {
         struct id_wrapper* id_wrapper = malloc(sizeof(struct id_wrapper));
         if (id_wrapper == NULL) {

@@ -1,6 +1,8 @@
 #ifndef SERVER_TYPE_H
 #define SERVER_TYPE_H
 
+#include <stdint.h>
+
 #include <animate/animate.h>
 
 // Linked list structs
@@ -30,7 +32,7 @@ struct session {
 };
 
 struct user {
-    size_t id;
+    uint64_t id;
     char* username;                         // heap, Nullable: session NLI
     ssize_t balance;
     struct linked_list* sessions;           // linked_list<session>
@@ -40,8 +42,8 @@ struct user {
 // Wrappers
 
 struct canvas_wrapper {
-    size_t id;
-    size_t owner_id;
+    uint64_t id;
+    uint64_t owner_id;
     struct canvas* obj;                     // NotNull
 
     size_t width;
@@ -50,18 +52,18 @@ struct canvas_wrapper {
     struct linked_list* editor_id;          // linked_list<pid_wrapper>
     struct linked_list* placements;         // linked_list<placement_wrapper>
 
-    struct linked_list* barrier_issued;     // linked_list<id_wrapper>
+    struct linked_list* barrier_issued;     // linked_list<pid_wrapper>
 };
 
 struct sprite_wrapper {
-    size_t id;
-    size_t owner_id;
+    uint64_t id;
+    uint64_t owner_id;
     struct sprite* obj;                     // NotNull
 };
 
 struct placement_wrapper {
-    size_t id;
-    size_t owner_id;
+    uint64_t id;
+    uint64_t owner_id;
     struct sprite_placement* obj;           // NotNull
 
     struct canvas_wrapper* canvas;          // NotNull
@@ -69,7 +71,7 @@ struct placement_wrapper {
 };
 
 struct id_wrapper {
-    size_t id;
+    uint64_t id;
 };
 
 struct pid_wrapper {
@@ -99,7 +101,7 @@ struct promise {
     bool priority;
     bool is_barrier;
     enum promise_state state;
-    size_t canvas_id;                       // 0: Invalid/not canvas-related
+    uint64_t canvas_id;                     // 0: Invalid/not canvas-related
 };
 
 struct disconnection_promise {
@@ -119,10 +121,10 @@ struct system {
     struct linked_list* sprites;            // linked_list<sprite_wrapper>
     struct thread_pool* thread_pool;
     struct thread_pool* reject_singleton;
-    size_t user_id;
-    size_t canvas_id;
-    size_t sprite_id;
-    size_t placement_id;
+    uint64_t user_id;
+    uint64_t canvas_id;
+    uint64_t sprite_id;
+    uint64_t placement_id;
     int epoll_fd;                           // FD
     pthread_mutex_t canvas_id_mutex;
     pthread_mutex_t sprite_id_mutex;

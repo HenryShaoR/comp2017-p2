@@ -173,7 +173,7 @@ struct node* get(const cmp fn, struct linked_list* list, const void* id) {
     return NULL;
 }
 
-struct node* get_placement(struct linked_list* canvases, const size_t* id) {
+struct node* get_placement(struct linked_list* canvases, const uint64_t* id) {
     // canvases->mutex should be locked before calling
 
     if (canvases == NULL) {
@@ -293,28 +293,28 @@ void free_list(struct linked_list* list) {
 
 bool canvas_wrapper_node(const void* data, const void* id) {
     struct canvas_wrapper* wrapper = (struct canvas_wrapper*) data;
-    size_t* wrapper_id = (size_t*) id;
+    uint64_t* wrapper_id = (uint64_t*) id;
 
     return wrapper->id == *wrapper_id;
 }
 
 bool sprite_wrapper_node(const void* data, const void* id) {
     struct sprite_wrapper* wrapper = (struct sprite_wrapper*) data;
-    size_t* wrapper_id = (size_t*) id;
+    uint64_t* wrapper_id = (uint64_t*) id;
 
     return wrapper->id == *wrapper_id;
 }
 
 bool placement_wrapper_node(const void* data, const void* id) {
     struct placement_wrapper* wrapper = (struct placement_wrapper*) data;
-    size_t* wrapper_id = (size_t*) id;
+    uint64_t* wrapper_id = (uint64_t*) id;
 
     return wrapper->id == *wrapper_id;
 }
 
 bool id_wrapper_node(const void* data, const void* id) {
     struct id_wrapper* wrapper = (struct id_wrapper*) data;
-    size_t* uid = (size_t*) id;
+    uint64_t* uid = (uint64_t*) id;
 
     return wrapper->id == *uid;
 }
@@ -343,9 +343,9 @@ bool barrier_job_node(const void* a, const void* b) {
 
 int user_node(const void* data, const void* id) {
     struct user* wrapper = (struct user*) data;
-    size_t* wrapper_id = (size_t*) id;
+    uint64_t* wrapper_id = (uint64_t*) id;
 
-    return (int) (wrapper->id == *wrapper_id);
+    return wrapper->id == *wrapper_id;
 }
 
 // Parsers
@@ -419,6 +419,22 @@ int parse_size_t(const char* str, size_t* ret) {
         return -2;
     }
     *ret = (size_t) value;
+    return 0;
+}
+
+int parse_uint64_t(const char* str, uint64_t* ret) {
+    if (str == NULL || *str == '\0' || str[0] == '-') {
+        return -2;
+    }
+
+    char* end = NULL;
+
+    errno = 0;
+    unsigned long long value = strtoull(str, &end, 10);
+    if (errno != 0 || end == str || *end != '\0') {
+        return -2;
+    }
+    *ret = (uint64_t) value;
     return 0;
 }
 
@@ -578,13 +594,12 @@ void remove_pid_barrier(struct system* sys, pid_t pid) {
 
     // Remove the pid from barrier_issued list
     bool released = false;
-    size_t pid_id = (size_t) pid;
     struct node* canvas_node = sys->canvases->head;
     while (canvas_node != NULL) {
         struct canvas_wrapper* canvas = canvas_node->data;
 
         struct node* barrier_node =
-            get(id_wrapper_node, canvas->barrier_issued, &pid_id);
+            get(pid_wrapper_node, canvas->barrier_issued, &pid);
         if (barrier_node != NULL) {
             free(barrier_node->data);
             remove_node(canvas->barrier_issued, barrier_node, false);

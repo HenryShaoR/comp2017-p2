@@ -128,7 +128,7 @@ void register_session(struct system* sys, int conn_fd) {
 
 void unregister_user(struct user* user, struct system* sys) {
     // Remove user resources
-    size_t uid = user->id;
+    uint64_t uid = user->id;
     // Remove created placements and from canvases editor lists
     pthread_mutex_lock(&sys->canvases->mutex);
     struct node* curr_canvas = sys->canvases->head;
@@ -290,12 +290,12 @@ void unregister_terminated_sessions(struct system* sys) {
             pid_t pid = session->pid;
 
             if (kill(pid, 0) == -1 && errno == ESRCH) {
-                struct id_wrapper* id_wrapper =
-                    malloc(sizeof(struct id_wrapper));
-                if (id_wrapper != NULL) {
-                    id_wrapper->id = (size_t) pid;
-                    if (append(dead_pids, id_wrapper, false) != 0) {
-                        free(id_wrapper);
+                struct pid_wrapper* pid_wrapper =
+                    malloc(sizeof(struct pid_wrapper));
+                if (pid_wrapper != NULL) {
+                    pid_wrapper->id = pid;
+                    if (append(dead_pids, pid_wrapper, false) != 0) {
+                        free(pid_wrapper);
                     }
                 }
             }
@@ -310,8 +310,8 @@ void unregister_terminated_sessions(struct system* sys) {
     pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
     struct node* curr_dead_pid = dead_pids->head;
     while (curr_dead_pid != NULL) {
-        struct id_wrapper* id_wrapper = curr_dead_pid->data;
-        pid_t pid = (pid_t) id_wrapper->id;
+        struct pid_wrapper* pid_wrapper = curr_dead_pid->data;
+        pid_t pid = pid_wrapper->id;
         remove_pid_barrier(sys, pid);
         add_disconnect_job(sys, pid);
         curr_dead_pid = curr_dead_pid->next;
