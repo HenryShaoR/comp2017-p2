@@ -766,7 +766,7 @@ void destroy_placement(char** args, struct system* sys,
 
     // delegate to libanimate
     animate_destroy_placement(placement->obj);
-    remove_node(placement->canvas->placements, placement_node, true);
+    remove_node(placement->canvas->placements, placement_node, false);
     free(placement);
 
     pthread_mutex_unlock(&sys->sprites->mutex);
