@@ -1013,7 +1013,9 @@ void generate(char** args, struct system* sys,
 
         // Close all file descriptors inherited from the parent
         long maxfd = sysconf(_SC_OPEN_MAX);
-        if (maxfd < 0) maxfd = 1024;
+        if (maxfd < 0) {
+            maxfd = 1024;
+        }
         for (int fd = 3; fd < (int)maxfd; fd++) {
             close(fd);
         }

@@ -103,8 +103,12 @@ void register_session(struct system* sys, int conn_fd) {
     int s2c_fd = -1;
     for (int i = 0; i < S2C_OPEN_RETRIES; i++) {
         s2c_fd = open(s2c_path, O_WRONLY | O_NONBLOCK);
-        if (s2c_fd != -1) break;
-        if (errno != ENXIO) break;
+        if (s2c_fd != -1) {
+            break;
+        }
+        if (errno != ENXIO) {
+            break;
+        }
         usleep(S2C_OPEN_RETRY_US);
     }
 
