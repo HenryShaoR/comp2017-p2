@@ -932,7 +932,8 @@ void generate(char** args, struct system* sys,
     int err3 = parse_size_t(args[4], &end);
     int err4 = parse_size_t(args[5], &rate);
 
-    if (err1 != 0 || err2 != 0 || err3 != 0 || err4 != 0 || rate == 0) {
+    if (err1 != 0 || err2 != 0 || err3 != 0 || err4 != 0 ||
+        rate <= 0 || end < start) {
         free(job->ret_val);
         asprintf(&job->ret_val, "-2\n");
         return;
