@@ -927,7 +927,7 @@ void generate(char** args, struct system* sys,
     size_t rate = 0;
 
     int err1 = parse_uint64_t(args[1], &canvas_id);
-    filename =              args[2];
+    filename = args[2];
     int err2 = parse_size_t(args[3], &start);
     int err3 = parse_size_t(args[4], &end);
     int err4 = parse_size_t(args[5], &rate);
@@ -1017,7 +1017,7 @@ void generate(char** args, struct system* sys,
         }
 
         // Store bytes
-        for (size_t i = start * rate; i < (end + 1) * rate; i++) {
+        for (size_t i = start; i <= end; i++) {
             // Generate frame
             memset(frame_bytes, 0, frame_size);
             animate_generate_frame(canvas->obj, i, rate, frame_bytes);
@@ -1046,7 +1046,7 @@ void generate(char** args, struct system* sys,
         }
         close(log_fd);
 
-        char *argv[] = {
+        char* argv[] = {
             "ffmpeg",
             "-f",
             "rawvideo",

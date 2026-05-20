@@ -1,4 +1,4 @@
-CFLAGS := -Wall -Wextra
+CFLAGS := -Wall -Wextra -g
 SERVER_SRC := animate_server.c server_handler.c server_utils.c server_shutdown.c server_access_check.c server_thread_pool.c server_client_manager.c
 
 .PHONY: default libanimate clean rm_tmp all
@@ -14,7 +14,7 @@ libanimate:
 
 
 animate_server: $(SERVER_SRC) | libanimate
-	gcc $(CFLAGS) $^ -I libanimate/include -Llibanimate/lib -lanimate -o $@
+	gcc $(CFLAGS) $^ -fsanitize=thread -I libanimate/include -Llibanimate/lib -lanimate -o $@
 
 animate_client: animate_client.c client_utils.c
 	gcc $(CFLAGS) $^ -o $@
