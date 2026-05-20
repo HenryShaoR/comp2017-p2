@@ -1128,18 +1128,20 @@ void share_canvas(char** args, struct system* sys,
         return;
     }
 
+    // Find the canvas with the given ID
+    pthread_mutex_lock(&sys->canvases->mutex);
+    struct node* canvas_node =
+        get(canvas_wrapper_node, sys->canvases, &canvas_id);
+    if (canvas_node == NULL) {
+        pthread_mutex_unlock(&sys->canvases->mutex);
+        free(job->ret_val);
+        asprintf(&job->ret_val, "-2\n");
+        return;
+    }
+    struct canvas_wrapper* canvas = canvas_node->data;
+
+    // The username is the same as the client's
     if (strcmp(session->user->username, args[2]) == 0) {
-        // The username is the same as the client's
-        pthread_mutex_lock(&sys->canvases->mutex);
-        struct node* canvas_node =
-            get(canvas_wrapper_node, sys->canvases, &canvas_id);
-        if (canvas_node == NULL) {
-            pthread_mutex_unlock(&sys->canvases->mutex);
-            free(job->ret_val);
-            asprintf(&job->ret_val, "-2\n");
-            return;
-        }
-        struct canvas_wrapper* canvas = canvas_node->data;
         if (canvas_permission(canvas, session->user)) {
             // Adding him/herself as an editor
             pthread_mutex_unlock(&sys->canvases->mutex);
@@ -1175,6 +1177,7 @@ void share_canvas(char** args, struct system* sys,
     }
     if (given_user == NULL) {
         // Given user is not found
+        pthread_mutex_unlock(&sys->canvases->mutex);
         free(job->ret_val);
         asprintf(&job->ret_val, "-2\n");
         return;
@@ -1183,31 +1186,20 @@ void share_canvas(char** args, struct system* sys,
     if (given_user->sessions->size == 0) {
         // Given user is not logged in
         pthread_mutex_unlock(&given_user->sessions->mutex);
+        pthread_mutex_unlock(&sys->canvases->mutex);
         free(job->ret_val);
         asprintf(&job->ret_val, "-2\n");
         return;
     }
 
-    // Find the canvas with the given ID
-    pthread_mutex_lock(&sys->canvases->mutex);
-    struct node* canvas_node =
-        get(canvas_wrapper_node, sys->canvases, &canvas_id);
-    if (canvas_node == NULL) {
-        pthread_mutex_unlock(&sys->canvases->mutex);
-        pthread_mutex_unlock(&given_user->sessions->mutex);
-        free(job->ret_val);
-        asprintf(&job->ret_val, "-2\n");
-        return;
-    }
-    struct canvas_wrapper* canvas = canvas_node->data;
     bool given_user_has_access = canvas_permission(canvas, given_user);
 
     // Current user is the owner/editor => can give access to the given user
     if (canvas_permission(canvas, session->user)) {
         if (given_user_has_access) {
             // The user is already an editor
-            pthread_mutex_unlock(&sys->canvases->mutex);
             pthread_mutex_unlock(&given_user->sessions->mutex);
+            pthread_mutex_unlock(&sys->canvases->mutex);
             free(job->ret_val);
             asprintf(&job->ret_val, "0\n");
             return;
@@ -1218,8 +1210,8 @@ void share_canvas(char** args, struct system* sys,
         // Add as an editor
         struct id_wrapper* id_wrapper = malloc(sizeof(struct id_wrapper));
         if (id_wrapper == NULL) {
-            pthread_mutex_unlock(&sys->canvases->mutex);
             pthread_mutex_unlock(&given_user->sessions->mutex);
+            pthread_mutex_unlock(&sys->canvases->mutex);
             free(job->ret_val);
             asprintf(&job->ret_val, "-3\n");
             return;
@@ -1228,15 +1220,15 @@ void share_canvas(char** args, struct system* sys,
         // Add into the editor list
         id_wrapper->id = given_user->id;
         if (append(canvas->editor_id, id_wrapper, false) != 0) {
-            pthread_mutex_unlock(&sys->canvases->mutex);
             pthread_mutex_unlock(&given_user->sessions->mutex);
+            pthread_mutex_unlock(&sys->canvases->mutex);
             free(id_wrapper);
             free(job->ret_val);
             asprintf(&job->ret_val, "-3\n");
             return;
         }
-        pthread_mutex_unlock(&sys->canvases->mutex);
         pthread_mutex_unlock(&given_user->sessions->mutex);
+        pthread_mutex_unlock(&sys->canvases->mutex);
         free(job->ret_val);
         asprintf(&job->ret_val, "0\n");
         return;
@@ -1244,8 +1236,8 @@ void share_canvas(char** args, struct system* sys,
     // Not an editor => given user must be an editor for this call to success
     if (!given_user_has_access) {
         // The given user does not have access
-        pthread_mutex_unlock(&sys->canvases->mutex);
         pthread_mutex_unlock(&given_user->sessions->mutex);
+        pthread_mutex_unlock(&sys->canvases->mutex);
         free(job->ret_val);
         asprintf(&job->ret_val, "-2\n");
         return;
@@ -1253,8 +1245,8 @@ void share_canvas(char** args, struct system* sys,
     // Adding the current user as a new collaborator
     struct id_wrapper* id_wrapper = malloc(sizeof(struct id_wrapper));
     if (id_wrapper == NULL) {
-        pthread_mutex_unlock(&sys->canvases->mutex);
         pthread_mutex_unlock(&given_user->sessions->mutex);
+        pthread_mutex_unlock(&sys->canvases->mutex);
         free(job->ret_val);
         asprintf(&job->ret_val, "-3\n");
         return;
@@ -1262,15 +1254,15 @@ void share_canvas(char** args, struct system* sys,
 
     id_wrapper->id = session->user->id;
     if (append(canvas->editor_id, id_wrapper, false) != 0) {
-        pthread_mutex_unlock(&sys->canvases->mutex);
         pthread_mutex_unlock(&given_user->sessions->mutex);
+        pthread_mutex_unlock(&sys->canvases->mutex);
         free(id_wrapper);
         free(job->ret_val);
         asprintf(&job->ret_val, "-3\n");
         return;
     }
-    pthread_mutex_unlock(&sys->canvases->mutex);
     pthread_mutex_unlock(&given_user->sessions->mutex);
+    pthread_mutex_unlock(&sys->canvases->mutex);
     free(job->ret_val);
     asprintf(&job->ret_val, "0\n");
 }
