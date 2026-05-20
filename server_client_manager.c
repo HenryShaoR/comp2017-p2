@@ -295,7 +295,7 @@ void unregister_terminated_sessions(struct system* sys) {
     while (curr_dead_pid != NULL) {
         struct pid_wrapper* pid_wrapper = curr_dead_pid->data;
         pid_t pid = pid_wrapper->id;
-        remove_pid_barrier(sys, pid);
+        remove_pid_barrier(sys, pid);  // Remove deadlocked barriers first
         add_job(sys, pid, "Disconnect");
         curr_dead_pid = curr_dead_pid->next;
     }
@@ -319,23 +319,52 @@ void process_messages(pid_t pid, struct system* sys) {
     // Read from the user's c2s FIFO
     char buf[MAX_BUF_SIZE];
     ssize_t n = read(session->c2s, buf, sizeof(buf) - 1);
-    pthread_mutex_unlock(&user->sessions->mutex);
     if (n == 0) {
-        // Client disconnected, delegate to unregister_terminated_sessions
+        // Client disconnected. Remove c2s from epoll, close and unlink it to
+        // prevent busy epoll loop
+        if (session->c2s != -1) {
+            epoll_ctl(sys->epoll_fd, EPOLL_CTL_DEL, session->c2s, NULL);
+            close(session->c2s);
+            if (unlink(session->c2s_path) == -1) {
+                perror("unlink c2s");
+            }
+            session->c2s = -1;
+        }
+        pthread_mutex_unlock(&user->sessions->mutex);
+
+        // Clean up the session as a graceful disconnection.
+        pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
+        add_job(sys, pid, "Disconnect");
+        pthread_cond_signal(&sys->thread_pool->jobs_updated);
+        pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
         return;
     }
     if (n < 0) {
         // Fail to read from the FIFO
         if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
+            pthread_mutex_unlock(&user->sessions->mutex);
             return;
         }
         perror("read c2s");
-        // Unregister session
+        // Remove c2s from epoll, close and unlink it to prevent busy epoll loop
+        if (session->c2s != -1) {
+            epoll_ctl(sys->epoll_fd, EPOLL_CTL_DEL, session->c2s, NULL);
+            close(session->c2s);
+            if (unlink(session->c2s_path) == -1) {
+                perror("unlink c2s");
+            }
+            session->c2s = -1;
+        }
+        pthread_mutex_unlock(&user->sessions->mutex);
+
+        // Clean up the session as a graceful disconnection.
         pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
         add_job(sys, pid, "Disconnect");
+        pthread_cond_signal(&sys->thread_pool->jobs_updated);
         pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
         return;
     }
+    pthread_mutex_unlock(&user->sessions->mutex);
     buf[n] = '\0';
 
     // The buffer may contain multiple commands

@@ -1,7 +1,11 @@
 #ifndef P2_SERVER_SHUTDOWN_H
 #define P2_SERVER_SHUTDOWN_H
 
+#include <signal.h>
+
 #include "server_type.h"
+
+extern volatile sig_atomic_t shutting_down;
 
 void free_session(struct node* client_node);
 void free_user(struct node* client_node);
