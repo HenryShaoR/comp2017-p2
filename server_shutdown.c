@@ -25,6 +25,7 @@ void free_session(struct node* session_node) {
     }
     free(session->c2s_path);
     free(session->s2c_path);
+    free(session->prev_read);
     free(session);
 }
 

@@ -29,6 +29,7 @@ struct session {
     char* c2s_path;                         // heap
     char* s2c_path;                         // heap
     struct user* user;                      // Nullable: not logged in (NLI)
+    char* prev_read;                        // heap, Nullable
 };
 
 struct user {

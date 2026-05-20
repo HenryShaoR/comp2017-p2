@@ -9,7 +9,7 @@
 
 #include "client_utils.h"
 
-#define MAX_RET_LEN (4096)
+#define MAX_RET_LEN (2048)
 #define RES_COUNT (7)
 #define HANDLERS_COUNT (16)
 
@@ -87,13 +87,13 @@ int main(int argc, char** argv, char** envp) {
         char* code;
         char* output;
     } RET [RES_COUNT] = {
-        {"-1",     "RPC Failed"},
-        {"-2",     "Value error"},
-        {"-3",     "Internal error"},
-        {"0",      "Success"},
-        {"0 -1",   "Data write failed"},
-        {"0 0 -1", "Movie write failed"},
-        {"0 0 0" , "Success"}
+        {.code="-1",     .output="RPC Failed"},
+        {.code="-2",     .output="Value error"},
+        {.code="-3",     .output="Internal error"},
+        {.code="0",      .output="Success"},
+        {.code="0 -1",   .output="Data write failed"},
+        {.code="0 0 -1", .output="Movie write failed"},
+        {.code="0 0 0",  .output="Success"}
     };
 
     const struct {
@@ -126,6 +126,7 @@ int main(int argc, char** argv, char** envp) {
 
     int status = 0;
     bool logged_in = false;
+    char* prev_read = NULL;
 
     fd_set read_fds;
 
@@ -216,10 +217,37 @@ int main(int argc, char** argv, char** envp) {
                 responses[n] = '\0';
                 bool rejected = false;
 
-                char* save_ptr = NULL;
-                char* response = strtok_r(responses, "\n", &save_ptr);
+                // Concatenates the previous read and the current read
+                char* combined = NULL;
+                if (prev_read != NULL) {
+                    // If the previous read was incomplete, append current read
+                    if (asprintf(&combined, "%s%s", prev_read,
+                        responses) == -1) {
 
-                while (response) {
+                        combined = NULL;
+                        free(prev_read);
+                        prev_read = NULL;
+                        status = 1;
+                        break;
+                    }
+                    free(prev_read);
+                    prev_read = NULL;
+                } else {
+                    // If the previous read was complete, use current read only
+                    combined = strdup(responses);
+                }
+                if (combined == NULL) {
+                    // malloc fail in asprintf/strdup
+                    status = 1;
+                    break;
+                }
+
+                // Process the commands one-by-one
+                char* response = combined;
+                char* end = strchr(response, '\n');
+                while (end != NULL) {
+                    *end = '\0';
+
                     // Handle each response in the return value
                     struct node* node = dequeue(requests);  // Nullable
 
@@ -254,6 +282,7 @@ int main(int argc, char** argv, char** envp) {
                             }
                             if (!printed) {
                                 printf("%s\n", response);
+                                fflush(stdout);
                             }
                         } else {
                             // If successful, display the welcome message
@@ -296,8 +325,14 @@ int main(int argc, char** argv, char** envp) {
                         free(node->data);
                         free(node);
                     }
-                    response = strtok_r(NULL, "\n", &save_ptr);
+                    response = end + 1;
+                    end = strchr(response, '\n');
                 }
+                if (*response != '\0') {
+                    // The current read is incomplete, store in buffer
+                    prev_read = strdup(response);
+                }
+                free(combined);
                 if (rejected) {
                     break;
                 }
@@ -307,5 +342,6 @@ int main(int argc, char** argv, char** envp) {
     free_queue(requests);
     close(c2s_fd);
     close(s2c_fd);
+    free(prev_read);
     return status;
 }

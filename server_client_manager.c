@@ -81,6 +81,7 @@ void register_session(struct system* sys, int conn_fd) {
     session->c2s_path = c2s_path;
     session->s2c_path = s2c_path;
     session->user = NULL;
+    session->prev_read = NULL;
 
     // Append the new session in the system list
     if (append(not_logged_in->sessions, session, true) != 0) {
@@ -247,6 +248,7 @@ void unregister_session(struct session* session, struct system* sys,
 
     free(session->c2s_path);
     free(session->s2c_path);
+    free(session->prev_read);
 
     free(session);
 
@@ -363,19 +365,48 @@ void process_messages(pid_t pid, struct system* sys) {
 
     buf[n] = '\0';
 
-    // The buffer may contain multiple commands
-    char* save_ptr = NULL;
-    char* cmd = strtok_r(buf, "\n", &save_ptr);
-    while (cmd != NULL) {
+    // Concatenates the previous read and the current read
+    char* combined = NULL;
+    if (session->prev_read != NULL) {
+        // If the previous read was incomplete, append current read
+        if (asprintf(&combined, "%s%s", session->prev_read, buf) == -1) {
+            combined = NULL;
+            free(session->prev_read);
+            session->prev_read = NULL;
+            return;
+        }
+        free(session->prev_read);
+        session->prev_read = NULL;
+    } else {
+        // If the previous read was complete, use current read only
+        combined = strdup(buf);
+    }
+    if (combined == NULL) {
+        // malloc fail in asprintf/strdup
+        return;
+    }
+
+    // Process the commands one-by-one
+    char* cmd = combined;
+    char* end = strchr(cmd, '\n');
+    while (end != NULL) {
+        *end = '\0';
         // Process one command at each time
         pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
         if (add_job(sys, pid, cmd) == -3) {
             pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
             perror("add_job");
+            free(combined);
             return;
         }
         pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
-        // Next command
-        cmd = strtok_r(NULL, "\n", &save_ptr);
+        cmd = end + 1;
+        end = strchr(cmd, '\n');
     }
+
+    if (*cmd != '\0') {
+        // The current read is incompleted, store in the buffer
+        session->prev_read = strdup(cmd);
+    }
+    free(combined);
 }
