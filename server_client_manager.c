@@ -135,7 +135,6 @@ void unregister_user(struct user* user, struct system* sys) {
     while (curr_canvas != NULL) {
         struct node* next_canvas = curr_canvas->next;
         struct canvas_wrapper* canvas = curr_canvas->data;
-        pthread_mutex_lock(&canvas->editor_id->mutex);
         struct node* pid_node = get(id_wrapper_node, canvas->editor_id, &uid);
 
         // Remove from editor list
@@ -143,7 +142,6 @@ void unregister_user(struct user* user, struct system* sys) {
             free(pid_node->data);
             remove_node(canvas->editor_id, pid_node, false);
         }
-        pthread_mutex_unlock(&canvas->editor_id->mutex);
 
         // Not the owner any more, but others can still use the canvas
         if (canvas->owner_id == uid) {
@@ -151,7 +149,6 @@ void unregister_user(struct user* user, struct system* sys) {
         }
 
         // Remove the placements created
-        pthread_mutex_lock(&canvas->placements->mutex);
         struct node* curr_placement = canvas->placements->head;
         while (curr_placement != NULL) {
             struct node* next_placement = curr_placement->next;
@@ -169,21 +166,18 @@ void unregister_user(struct user* user, struct system* sys) {
         if (canvas->owner_id == 0 && canvas->editor_id->size == 0) {
             // Remove all placements in the canvas
             foreach(canvas->placements, free_placement, false);
-            pthread_mutex_unlock(&canvas->placements->mutex);
             free_list(canvas->placements);
             // Remove all editors
-            foreach(canvas->editor_id, free_id_wrapper, true);
+            foreach(canvas->editor_id, free_id_wrapper, false);
             free_list(canvas->editor_id);
             // Drop any stale barrier arrival entries (no participant remains
             // to ever issue a barrier on this canvas)
-            foreach(canvas->barrier_issued, free_id_wrapper, true);
+            foreach(canvas->barrier_issued, free_id_wrapper, false);
             free_list(canvas->barrier_issued);
             // Destroy and remove the canvas node
             animate_destroy_canvas(canvas->obj);
             remove_node(sys->canvases, curr_canvas, false);
             free(canvas);
-        } else {
-            pthread_mutex_unlock(&canvas->placements->mutex);
         }
 
         curr_canvas = next_canvas;

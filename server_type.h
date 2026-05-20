@@ -51,7 +51,6 @@ struct canvas_wrapper {
 
     struct linked_list* editor_id;          // linked_list<pid_wrapper>
     struct linked_list* placements;         // linked_list<placement_wrapper>
-
     struct linked_list* barrier_issued;     // linked_list<pid_wrapper>
 };
 
