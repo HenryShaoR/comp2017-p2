@@ -227,29 +227,6 @@ struct user* get_session_user(struct system* sys, struct session* session) {
     return user;
 }
 
-struct node* get_head(struct linked_list* list) {
-    // list->mutex should be locked before calling
-    if (list == NULL) {
-        return NULL;
-    }
-    return list->head;
-}
-
-struct node* dequeue(struct linked_list* list) {
-    // list->mutex should be locked before calling
-    struct node* head = get_head(list);
-    if (list == NULL || head == NULL) {
-        return NULL;
-    }
-    list->head = head->next;
-    if (head->next != NULL) {
-        head->next->prev = NULL;
-    }
-    head->next = NULL;
-    (list->size)--;
-    return head;
-}
-
 void foreach(struct linked_list* list, const operation fn, bool lock) {
     if (list == NULL) {
         return;

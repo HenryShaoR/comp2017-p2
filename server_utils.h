@@ -31,8 +31,6 @@ struct node* get(cmp fn, struct linked_list* list, const void* id);
 struct node* get_placement(struct linked_list* canvases, const uint64_t* id);
 struct node* get_session(struct system* sys, const pid_t* pid);
 struct user* get_session_user(struct system* sys, struct session* session);
-struct node* get_head(struct linked_list* list);
-struct node* dequeue(struct linked_list* list);
 void foreach(struct linked_list* list, operation fn, bool lock);
 void free_list(struct linked_list* list);
 
