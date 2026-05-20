@@ -55,6 +55,8 @@ void register_session(struct system* sys, int conn_fd) {
     int c2s_fd = open(c2s_path, O_RDONLY | O_NONBLOCK);
     if (c2s_fd == -1) {
         perror("open c2s");
+        unlink(c2s_path);
+        unlink(s2c_path);
         free(c2s_path);
         free(s2c_path);
         return;
@@ -312,59 +314,53 @@ void process_messages(pid_t pid, struct system* sys) {
     }
     struct session* session = session_node->data;
     struct user* user = get_session_user(sys, session);
-    if (session->c2s == -1) {
+    int c2s_fd = session->c2s;
+    if (c2s_fd == -1) {
         pthread_mutex_unlock(&user->sessions->mutex);
-        return;
-    }
-    // Read from the user's c2s FIFO
-    char buf[MAX_BUF_SIZE];
-    ssize_t n = read(session->c2s, buf, sizeof(buf) - 1);
-    if (n == 0) {
-        // Client disconnected. Remove c2s from epoll, close and unlink it to
-        // prevent busy epoll loop
-        if (session->c2s != -1) {
-            epoll_ctl(sys->epoll_fd, EPOLL_CTL_DEL, session->c2s, NULL);
-            close(session->c2s);
-            if (unlink(session->c2s_path) == -1) {
-                perror("unlink c2s");
-            }
-            session->c2s = -1;
-        }
-        pthread_mutex_unlock(&user->sessions->mutex);
-
-        // Clean up the session as a graceful disconnection.
-        pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-        add_job(sys, pid, "Disconnect");
-        pthread_cond_signal(&sys->thread_pool->jobs_updated);
-        pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
-        return;
-    }
-    if (n < 0) {
-        // Fail to read from the FIFO
-        if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
-            pthread_mutex_unlock(&user->sessions->mutex);
-            return;
-        }
-        perror("read c2s");
-        // Remove c2s from epoll, close and unlink it to prevent busy epoll loop
-        if (session->c2s != -1) {
-            epoll_ctl(sys->epoll_fd, EPOLL_CTL_DEL, session->c2s, NULL);
-            close(session->c2s);
-            if (unlink(session->c2s_path) == -1) {
-                perror("unlink c2s");
-            }
-            session->c2s = -1;
-        }
-        pthread_mutex_unlock(&user->sessions->mutex);
-
-        // Clean up the session as a graceful disconnection.
-        pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-        add_job(sys, pid, "Disconnect");
-        pthread_cond_signal(&sys->thread_pool->jobs_updated);
-        pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
         return;
     }
     pthread_mutex_unlock(&user->sessions->mutex);
+
+    // Read from the c2s FIFO.
+    char buf[MAX_BUF_SIZE];
+    ssize_t n = read(c2s_fd, buf, sizeof(buf) - 1);
+
+    if (n == 0 ||
+        (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+        // EOF or unrecoverable read -> clean up the fd.
+        if (n < 0) {
+            perror("read c2s");
+        }
+        // Re-lock sessions->mutex to update session->c2s.
+        session_node = get_session(sys, &pid);
+        if (session_node != NULL) {
+            session = session_node->data;
+            user = get_session_user(sys, session);
+            if (session->c2s == c2s_fd) {
+                // Remove from epoll, close and unlink.
+                epoll_ctl(sys->epoll_fd, EPOLL_CTL_DEL, c2s_fd, NULL);
+                close(c2s_fd);
+                if (unlink(session->c2s_path) == -1) {
+                    perror("unlink c2s");
+                }
+                session->c2s = -1;
+            }
+            // Otherwise, the c2s is already closed.
+            pthread_mutex_unlock(&user->sessions->mutex);
+        }
+        // Add Disconnect job without holding sessions->mutex.
+        pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
+        add_job(sys, pid, "Disconnect");
+        pthread_cond_signal(&sys->thread_pool->jobs_updated);
+        pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
+        return;
+    }
+
+    if (n < 0) {
+        // No data available yet.
+        return;
+    }
+
     buf[n] = '\0';
 
     // The buffer may contain multiple commands

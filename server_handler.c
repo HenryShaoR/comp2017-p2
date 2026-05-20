@@ -842,7 +842,7 @@ void login(char** args, struct system* sys,
         get(session_node, old_user->sessions, &session->pid);
 
     if (session_n == NULL) {
-        // Already logged in
+        // Session not found
         pthread_mutex_unlock(&old_user->sessions->mutex);
         free(job->ret_val);
         asprintf(&job->ret_val, "-1\n");
@@ -880,14 +880,15 @@ void login(char** args, struct system* sys,
             // Move the session node to the new user
             remove_node_no_free(old_user->sessions, session_n, false);
             session->user = user;
-            if (old_user->sessions->size == 0 && old_user->username != NULL) {
-                // Free any resources used by the old user
-                pthread_mutex_unlock(&old_user->sessions->mutex);
-                unregister_user(old_user, sys);
-            } else {
-                pthread_mutex_unlock(&old_user->sessions->mutex);
-            }
+
+            bool logout_last_session =
+                old_user->sessions->size == 0 && old_user->username != NULL;
+            pthread_mutex_unlock(&old_user->sessions->mutex);
             append_node(user->sessions, session_n, true);
+            if (logout_last_session) {
+                // Free any resources used by the old user.
+                unregister_user(old_user, sys);
+            }
             free(job->ret_val);
             asprintf(&job->ret_val, "%lld\n", (long long) user->balance);
             return;
@@ -1009,6 +1010,13 @@ void generate(char** args, struct system* sys,
     pid_t pid = fork();
     if (pid == 0) {
         // Child
+
+        // Close all file descriptors inherited from the parent
+        long maxfd = sysconf(_SC_OPEN_MAX);
+        if (maxfd < 0) maxfd = 1024;
+        for (int fd = 3; fd < (int)maxfd; fd++) {
+            close(fd);
+        }
 
         // Open dat file
         int dat_fd = open(dat, O_WRONLY | O_CREAT | O_TRUNC, 0644);

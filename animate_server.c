@@ -17,7 +17,6 @@
 #include "server_thread_pool.h"
 
 int fds[2];
-extern volatile sig_atomic_t shutting_down;
 
 // Initialisation
 
@@ -26,7 +25,7 @@ void on_sigusr1(int sig, siginfo_t* info, void* ptr) {
     (void) ptr;
     int saved_errno = errno;
     pid_t client_pid = info->si_pid;
-    write(fds[1], &client_pid, sizeof(client_pid));
+    (void) write(fds[1], &client_pid, sizeof(client_pid));
     errno = saved_errno;
 }
 
@@ -43,13 +42,21 @@ void setup_handler(struct system* sys) {
         exit(1);
     }
 
-    // Set the pipe fd to be non-blocking
+    // Set both pipe ends to be non-blocking
     int flags = fcntl(fds[0], F_GETFL, 0);
     if (flags == -1 || fcntl(fds[0], F_SETFL, flags | O_NONBLOCK) == -1) {
         close(fds[0]);
         close(fds[1]);
         shutdown(sys);
-        perror("fcntl");
+        perror("fcntl fds[0]");
+        exit(1);
+    }
+    flags = fcntl(fds[1], F_GETFL, 0);
+    if (flags == -1 || fcntl(fds[1], F_SETFL, flags | O_NONBLOCK) == -1) {
+        close(fds[0]);
+        close(fds[1]);
+        shutdown(sys);
+        perror("fcntl fds[1]");
         exit(1);
     }
 

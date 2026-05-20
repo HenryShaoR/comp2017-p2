@@ -1,7 +1,6 @@
 #include "server_thread_pool.h"
 
 #include <pthread.h>
-#include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,8 +12,6 @@
 #include "server_shutdown.h"
 #include "server_type.h"
 #include "server_utils.h"
-
-extern volatile sig_atomic_t shutting_down;
 
 struct thread_pool* init_thread_pool(size_t size) {
     struct thread_pool* thread_pool = malloc(sizeof(struct thread_pool));
@@ -156,6 +153,7 @@ struct promise* next_rpc_job(struct system* sys) {
                 free_list(blocked_pid);
                 free_list(blocked_cid);
                 perror("new_list");
+                pthread_mutex_unlock(&thread_pool->jobs->mutex);
                 return NULL;
             }
             continue;
@@ -172,6 +170,9 @@ struct promise* next_rpc_job(struct system* sys) {
                 }
                 // Add this client to block list for unfinished jobs
                 if (add_pid_node(blocked_pid, job->pid) == false) {
+                    foreach(blocked_cid, free_id_wrapper, false);
+                    free_list(blocked_cid);
+                    pthread_mutex_unlock(&thread_pool->jobs->mutex);
                     return NULL;
                 }
 
@@ -187,6 +188,9 @@ struct promise* next_rpc_job(struct system* sys) {
                         // Add the canvas id of the priority job
                         // into the priority list
                         if (add_id_node(blocked_cid, job->canvas_id) == false) {
+                            foreach(blocked_pid, free_id_wrapper, false);
+                            free_list(blocked_pid);
+                            pthread_mutex_unlock(&thread_pool->jobs->mutex);
                             return NULL;
                         }
                     }
@@ -216,6 +220,9 @@ struct promise* next_rpc_job(struct system* sys) {
                 // case EFFECTIVE or RUNNING:
                 // Add this client to block list for unfinished jobs
                 if (add_pid_node(blocked_pid, job->pid) == false) {
+                    foreach(blocked_cid, free_id_wrapper, false);
+                    free_list(blocked_cid);
+                    pthread_mutex_unlock(&thread_pool->jobs->mutex);
                     return NULL;
                 }
 
@@ -223,6 +230,9 @@ struct promise* next_rpc_job(struct system* sys) {
                     // Add the canvas id of the priority job
                     // into the priority list
                     if (add_id_node(blocked_cid, job->canvas_id) == false) {
+                        foreach(blocked_pid, free_id_wrapper, false);
+                        free_list(blocked_pid);
+                        pthread_mutex_unlock(&thread_pool->jobs->mutex);
                         return NULL;
                     }
                 }
@@ -288,23 +298,16 @@ void* rpc_thread(void* args) {
         if (job->cmd != NULL && strcmp(job->cmd, "Disconnect") == 0) {
             // jobs will not be updated/used when it is RUNNING
             pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
-            // Disconnection requires the user to be locked
-            if (pthread_mutex_trylock(&user->mutex) == 0) {
-                handle_rpc(sys, session, job);
-                pthread_mutex_unlock(&user->mutex);
+            // Disconnection requires the user mutex to be locked.
+            pthread_mutex_lock(&user->mutex);
+            handle_rpc(sys, session, job);
+            pthread_mutex_unlock(&user->mutex);
 
-                pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-                job->state = RESOLVED;
-                pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
+            pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
+            job->state = RESOLVED;
+            pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
 
-                pthread_cond_signal(&sys->thread_pool->jobs_updated);
-            } else {
-                pthread_mutex_lock(&sys->thread_pool->jobs->mutex);
-                job->state = PENDING;
-                pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
-                // Small sleep to avoid busy-waiting (livelock)
-                usleep(100);
-            }
+            pthread_cond_signal(&sys->thread_pool->jobs_updated);
         } else {
             // jobs will not be updated/used when it is RUNNING
             pthread_mutex_unlock(&sys->thread_pool->jobs->mutex);
@@ -351,13 +354,24 @@ void* reject_thread(void* args) {
             usleep(sleep_us);
         }
 
-        // The session may have been unregistered during the sleep, so
-        // lock user->mutex first
-        pthread_mutex_lock(&user->mutex);
+        // In case of a success Login right after a rejected one
+        // Re-get the client's corresponding user
+        struct node* tmp_node = get_session(sys, &job->pid);
+        if (tmp_node == NULL) {
+            // Session disconnected during the sleep.
+            free(job);
+            continue;
+        }
+        struct session* tmp_session = tmp_node->data;
+        struct user* current_user = get_session_user(sys, tmp_session);
+        pthread_mutex_unlock(&current_user->sessions->mutex);
+
+        // Lock the correct user mutex before disconnection
+        pthread_mutex_lock(&current_user->mutex);
         struct node* check_node = get_session(sys, &job->pid);
         if (check_node == NULL) {
-            // Already unregistered by another path
-            pthread_mutex_unlock(&user->mutex);
+            // Already unregistered by another path.
+            pthread_mutex_unlock(&current_user->mutex);
             free(job);
             continue;
         }
@@ -365,7 +379,7 @@ void* reject_thread(void* args) {
         struct user* valid_user = get_session_user(sys, valid_session);
         unregister_session(valid_session, sys, false);
         pthread_mutex_unlock(&valid_user->sessions->mutex);
-        pthread_mutex_unlock(&user->mutex);
+        pthread_mutex_unlock(&current_user->mutex);
 
         // Job completed, free the job
         free(job);
