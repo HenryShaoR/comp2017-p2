@@ -69,6 +69,7 @@ void register_session(struct system* sys, int conn_fd) {
         perror("malloc");
         close(c2s_fd);
         unlink(c2s_path);
+        unlink(s2c_path);
         free(c2s_path);
         free(s2c_path);
         return;
@@ -88,6 +89,7 @@ void register_session(struct system* sys, int conn_fd) {
         perror("append");
         close(c2s_fd);
         unlink(c2s_path);
+        unlink(s2c_path);
         free(session);
         free(c2s_path);
         free(s2c_path);
@@ -115,6 +117,9 @@ void register_session(struct system* sys, int conn_fd) {
     // Fail to open the FIFO
     if (s2c_fd == -1) {
         perror("open s2c");
+        if (unlink(session->s2c_path) == -1) {
+            perror("unlink s2c");
+        }
         unregister_session(session, sys, true);
         return;
     }
