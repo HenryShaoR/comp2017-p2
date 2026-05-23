@@ -109,9 +109,11 @@ struct promise* next_rpc_job(struct system* sys) {
 
     struct linked_list* blocked_pid = new_list();       // linked_list<pid_w>
     struct linked_list* blocked_cid = new_list();       // linked_list<id_w>
-    if (blocked_pid == NULL || blocked_cid == NULL) {
+    struct linked_list* blocked_pair = new_list();      // linked_list<id_pair>
+    if (blocked_pid == NULL || blocked_cid == NULL || blocked_pair == NULL) {
         free_list(blocked_pid);
         free_list(blocked_cid);
+        free_list(blocked_pair);
         perror("new_list");
         return NULL;
     }
@@ -123,6 +125,7 @@ struct promise* next_rpc_job(struct system* sys) {
         if (shutting_down) {
             free_list(blocked_pid);
             free_list(blocked_cid);
+            free_list(blocked_pair);
             pthread_mutex_unlock(&thread_pool->jobs->mutex);
             return NULL;
         }
@@ -131,10 +134,7 @@ struct promise* next_rpc_job(struct system* sys) {
             // Gone through all jobs
             if (todo != NULL) {
                 // Found a pending job, return the job
-                foreach(blocked_pid, free_id_wrapper, false);
-                free_list(blocked_pid);
-                foreach(blocked_cid, free_id_wrapper, false);
-                free_list(blocked_cid);
+                destroy_lists(blocked_pid, blocked_cid, blocked_pair);
                 return todo;
             }
             // When there is no job to handle, wait for the next new job
@@ -143,15 +143,16 @@ struct promise* next_rpc_job(struct system* sys) {
             // Re-iterate the job list
             curr = thread_pool->jobs->head;
             // Reset the lists
-            foreach(blocked_pid, free_id_wrapper, false);
-            free_list(blocked_pid);
+
+            destroy_lists(blocked_pid, blocked_cid, blocked_pair);
             blocked_pid = new_list();
-            foreach(blocked_cid, free_id_wrapper, false);
-            free_list(blocked_cid);
             blocked_cid = new_list();
-            if (blocked_pid == NULL || blocked_cid == NULL) {
+            blocked_pair = new_list();
+            if (blocked_pid == NULL || blocked_cid == NULL ||
+                blocked_pair == NULL) {
                 free_list(blocked_pid);
                 free_list(blocked_cid);
+                free_list(blocked_pair);
                 perror("new_list");
                 pthread_mutex_unlock(&thread_pool->jobs->mutex);
                 return NULL;
@@ -163,81 +164,123 @@ struct promise* next_rpc_job(struct system* sys) {
         struct promise* job = curr->data;
 
         switch (job->state) {
-            case PENDING: {
-                if (get(pid_wrapper_node, blocked_pid, &job->pid) != NULL) {
-                    // The session is waiting for a previous job to finish
-                    break;
-                }
-                // Add this client to block list for unfinished jobs
-                if (add_pid_node(blocked_pid, job->pid) == false) {
-                    foreach(blocked_cid, free_id_wrapper, false);
-                    free_list(blocked_cid);
-                    pthread_mutex_unlock(&thread_pool->jobs->mutex);
-                    return NULL;
-                }
+        case PENDING: {
+            // Block responses to the client for unfinished jobs
+            if (add_pid_node(blocked_pid, job->pid) == false) {
+                perror("add_pid_node");
+                destroy_lists(blocked_pid, blocked_cid, blocked_pair);
+                pthread_mutex_unlock(&thread_pool->jobs->mutex);
+                return NULL;
+            }
 
-                if (job->canvas_id != 0 && !job->is_barrier) {
-                    if (get(id_wrapper_node, blocked_cid, &job->canvas_id)
-                        != NULL) {
-                        // The canvas has unfinished jobs before barriers
-                        // Job should be deferred
-                        break;
-                    }
+            // Skip the job if the current canvas has
+            // unfinished jobs from the client
 
-                    if (job->priority) {
-                        // Add the canvas id of the priority job
-                        // into the priority list
-                        if (add_id_node(blocked_cid, job->canvas_id) == false) {
-                            foreach(blocked_pid, free_id_wrapper, false);
-                            free_list(blocked_pid);
-                            pthread_mutex_unlock(&thread_pool->jobs->mutex);
-                            return NULL;
-                        }
-                    }
-                }
+            // Construct the current pid-cid pair
+            struct id_pair* curr_pair = malloc(sizeof(struct id_pair));
+            if (curr_pair == NULL) {
+                perror("malloc");
+                destroy_lists(blocked_pid, blocked_cid, blocked_pair);
+                pthread_mutex_unlock(&thread_pool->jobs->mutex);
+                return NULL;
+            }
+            curr_pair->pid = job->pid;
+            curr_pair->cid = job->canvas_id;
 
-                if (todo == NULL) {
-                    // Job not yet handled, return the job to handle it
-                    job->state = RUNNING;
-                    todo = job;
-                }
+            if (get(id_pair_node, blocked_pair, curr_pair) != NULL) {
+                // The session is waiting for a previous
+                // job on the current canvas to finish
+                free(curr_pair);
                 break;
             }
-            case RESOLVED: {
-                // Job already serviced; send the response then remove it
-                if (get(pid_wrapper_node, blocked_pid, &job->pid) != NULL) {
-                    // The session is waiting for a previous job to finish
+            // Add this client and canvas to block list for unfinished jobs
+            if (add_id_pair_node(blocked_pair, curr_pair) == false) {
+                destroy_lists(blocked_pid, blocked_cid, blocked_pair);
+                pthread_mutex_unlock(&thread_pool->jobs->mutex);
+                return NULL;
+            }
+
+            // Check if the canvas has unfinished job before a barrier
+            // defer non-barrier job if such jobs exist.
+
+            if (job->canvas_id != 0 && !job->is_barrier) {
+                if (get(id_wrapper_node, blocked_cid, &job->canvas_id)
+                    != NULL) {
+                    // The canvas has unfinished jobs before barriers
+                    // Job should be deferred
                     break;
                 }
-                handle_rpc_return(job, sys);
-                remove_node(thread_pool->jobs, curr, false);
-                free(job->cmd);
-                free(job->ret_val);
-                free(job);
-                break;
-            }
-            default: {
-                // case EFFECTIVE or RUNNING:
-                // Add this client to block list for unfinished jobs
-                if (add_pid_node(blocked_pid, job->pid) == false) {
-                    foreach(blocked_cid, free_id_wrapper, false);
-                    free_list(blocked_cid);
-                    pthread_mutex_unlock(&thread_pool->jobs->mutex);
-                    return NULL;
-                }
 
-                if (job->canvas_id != 0 && job->priority) {
+                if (job->priority) {
                     // Add the canvas id of the priority job
                     // into the priority list
                     if (add_id_node(blocked_cid, job->canvas_id) == false) {
-                        foreach(blocked_pid, free_id_wrapper, false);
-                        free_list(blocked_pid);
+                        destroy_lists(blocked_pid, blocked_cid, blocked_pair);
                         pthread_mutex_unlock(&thread_pool->jobs->mutex);
                         return NULL;
                     }
                 }
+            }
+
+            if (todo == NULL) {
+                // Job not yet handled, return the job to handle it
+                job->state = RUNNING;
+                todo = job;
+            }
+            break;
+        }
+        case RESOLVED: {
+            // Job already serviced; send the response then remove it
+            if (get(pid_wrapper_node, blocked_pid, &job->pid) != NULL) {
+                // The session is waiting for a previous job to finish
                 break;
             }
+            handle_rpc_return(job, sys);
+            remove_node(thread_pool->jobs, curr, false);
+            free(job->cmd);
+            free(job->ret_val);
+            free(job);
+            break;
+        }
+        default: {
+            // case EFFECTIVE or RUNNING:
+
+            // Construct the current pid-cid pair
+            struct id_pair* curr_pair = malloc(sizeof(struct id_pair));
+            if (curr_pair == NULL) {
+                perror("malloc");
+                destroy_lists(blocked_pid, blocked_cid, blocked_pair);
+                pthread_mutex_unlock(&thread_pool->jobs->mutex);
+                return NULL;
+            }
+            curr_pair->pid = job->pid;
+            curr_pair->cid = job->canvas_id;
+
+            // Add this client and canvas to block list for unfinished jobs
+            if (add_id_pair_node(blocked_pair, curr_pair) == false) {
+                destroy_lists(blocked_pid, blocked_cid, blocked_pair);
+                pthread_mutex_unlock(&thread_pool->jobs->mutex);
+                return NULL;
+            }
+
+            // Add this client to block list for unfinished jobs
+            if (add_pid_node(blocked_pid, job->pid) == false) {
+                destroy_lists(blocked_pid, blocked_cid, blocked_pair);
+                pthread_mutex_unlock(&thread_pool->jobs->mutex);
+                return NULL;
+            }
+
+            if (job->canvas_id != 0 && job->priority) {
+                // Add the canvas id of the priority job
+                // into the priority list
+                if (add_id_node(blocked_cid, job->canvas_id) == false) {
+                    destroy_lists(blocked_pid, blocked_cid, blocked_pair);
+                    pthread_mutex_unlock(&thread_pool->jobs->mutex);
+                    return NULL;
+                }
+            }
+            break;
+        }
         }
         // Check the next job
         curr = next;
@@ -526,15 +569,11 @@ bool add_pid_node(struct linked_list* list, pid_t pid) {
         struct pid_wrapper* id_wrapper = malloc(sizeof(struct pid_wrapper));
         if (id_wrapper == NULL) {
             perror("malloc");
-            foreach(list, free_id_wrapper, false);
-            free_list(list);
             return false;
         }
         id_wrapper->id = pid;
         if (append(list, id_wrapper, false) != 0) {
             perror("append");
-            foreach(list, free_id_wrapper, false);
-            free_list(list);
             return false;
         }
     }
@@ -546,17 +585,36 @@ bool add_id_node(struct linked_list* list, uint64_t id) {
         struct id_wrapper* id_wrapper = malloc(sizeof(struct id_wrapper));
         if (id_wrapper == NULL) {
             perror("malloc");
-            foreach(list, free_id_wrapper, false);
-            free_list(list);
             return false;
         }
         id_wrapper->id = id;
         if (append(list, id_wrapper, false) != 0) {
             perror("append");
-            foreach(list, free_id_wrapper, false);
-            free_list(list);
             return false;
         }
     }
     return true;
+}
+
+bool add_id_pair_node(struct linked_list* list, struct id_pair* curr_pair) {
+    if (get(id_pair_node, list, curr_pair) == NULL) {
+        if (append(list, curr_pair, false) != 0) {
+            perror("append");
+            return false;
+        }
+    } else {
+        free(curr_pair);
+    }
+    return true;
+}
+
+void destroy_lists(struct linked_list* a, struct linked_list* b,
+    struct linked_list* c) {
+
+    foreach(a, free_id_wrapper, false);
+    free_list(a);
+    foreach(b, free_id_wrapper, false);
+    free_list(b);
+    foreach(c, free_id_wrapper, false);
+    free_list(c);
 }

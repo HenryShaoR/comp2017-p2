@@ -303,6 +303,13 @@ bool pid_wrapper_node(const void* data, const void* id) {
     return wrapper->id == *uid;
 }
 
+bool id_pair_node(const void* data, const void* id) {
+    struct id_pair* a = (struct id_pair*) data;
+    struct id_pair* b = (struct id_pair*) id;
+
+    return a->pid == b->pid && a->cid == b->cid;
+}
+
 bool session_node(const void* data, const void* id) {
     struct session* wrapper = (struct session*) data;
     pid_t* wrapper_id = (pid_t*) id;
