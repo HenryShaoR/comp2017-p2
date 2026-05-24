@@ -234,7 +234,19 @@ void destroy_canvas(char** args, struct system* sys,
     }
 
     // Destroy placements on the canvas
-    foreach(canvas->placements, free_placement, false);
+    pthread_mutex_lock(&sys->sprites->mutex);
+    struct node* curr = canvas->placements->head;
+    while (curr != NULL) {
+        struct node* next = curr->next;
+        struct placement_wrapper* placement = curr->data;
+        // Remove the sprite usage
+        placement->sprite->usage--;
+        animate_destroy_placement(placement->obj);
+        remove_unused_sprite(sys, placement->sprite);
+        free(placement);
+        curr = next;
+    }
+    pthread_mutex_unlock(&sys->sprites->mutex);
     free_list(canvas->placements);
 
     // Destroy the editor list
@@ -258,7 +270,7 @@ void destroy_canvas(char** args, struct system* sys,
     asprintf(&job->ret_val, "0\n");
 }
 
-void create_sprite(char** args, struct system* sys, 
+void create_sprite(char** args, struct system* sys,
     struct session* session, struct promise* job) {
 
     char* filepath = args[1];
@@ -285,6 +297,7 @@ void create_sprite(char** args, struct system* sys,
     sprite_wrapper->id = sys->sprite_id;
     sprite_wrapper->owner_id = session->user->id;
     sprite_wrapper->obj = sprite;
+    sprite_wrapper->usage = 0;
 
     (sys->sprite_id)++;
     pthread_mutex_unlock(&sys->sprite_id_mutex);
@@ -297,11 +310,11 @@ void create_sprite(char** args, struct system* sys,
         return;
     }
 
-    asprintf(&job->ret_val, "0 %llu\n", 
+    asprintf(&job->ret_val, "0 %llu\n",
         (unsigned long long) sprite_wrapper->id);
 }
 
-void create_rectangle(char** args, struct system* sys, 
+void create_rectangle(char** args, struct system* sys,
     struct session* session, struct promise* job) {
 
     size_t width = 0;
@@ -342,6 +355,7 @@ void create_rectangle(char** args, struct system* sys,
     sprite_wrapper->id = sys->sprite_id;
     sprite_wrapper->owner_id = session->user->id;
     sprite_wrapper->obj = sprite;
+    sprite_wrapper->usage = 0;
 
     (sys->sprite_id)++;
     pthread_mutex_unlock(&sys->sprite_id_mutex);
@@ -359,7 +373,7 @@ void create_rectangle(char** args, struct system* sys,
         (unsigned long long) sprite_wrapper->id);
 }
 
-void create_circle(char** args, struct system* sys, 
+void create_circle(char** args, struct system* sys,
     struct session* session, struct promise* job) {
 
     size_t radius = 0;
@@ -398,6 +412,7 @@ void create_circle(char** args, struct system* sys,
     sprite_wrapper->id = sys->sprite_id;
     sprite_wrapper->owner_id = session->user->id;
     sprite_wrapper->obj = sprite;
+    sprite_wrapper->usage = 0;
 
     (sys->sprite_id)++;
     pthread_mutex_unlock(&sys->sprite_id_mutex);
@@ -415,7 +430,7 @@ void create_circle(char** args, struct system* sys,
         (unsigned long long) sprite_wrapper->id);
 }
 
-void destroy_sprite(char** args, struct system* sys, 
+void destroy_sprite(char** args, struct system* sys,
     struct session* session, struct promise* job) {
 
     uint64_t sprite_id = 0;
@@ -466,7 +481,7 @@ void destroy_sprite(char** args, struct system* sys,
     asprintf(&job->ret_val, "0 0\n");
 }
 
-void place_sprite(char** args, struct system* sys, 
+void place_sprite(char** args, struct system* sys,
     struct session* session, struct promise* job) {
 
     uint64_t canvas_id = 0;
@@ -560,6 +575,9 @@ void place_sprite(char** args, struct system* sys,
         return;
     }
 
+    // Update the sprite's usage count
+    sprite->usage++;
+
     pthread_mutex_unlock(&sys->sprites->mutex);
     pthread_mutex_unlock(&sys->canvases->mutex);
     free(job->ret_val);
@@ -567,7 +585,7 @@ void place_sprite(char** args, struct system* sys,
         (unsigned long long) placement_wrapper->id);
 }
 
-void placement_up(char** args, struct system* sys, 
+void placement_up(char** args, struct system* sys,
     struct session* session, struct promise* job) {
 
     uint64_t placement_id = 0;
@@ -607,7 +625,7 @@ void placement_up(char** args, struct system* sys,
     asprintf(&job->ret_val, "0\n");
 }
 
-void placement_down(char** args, struct system* sys, 
+void placement_down(char** args, struct system* sys,
     struct session* session, struct promise* job) {
 
     uint64_t placement_id = 0;
@@ -647,7 +665,7 @@ void placement_down(char** args, struct system* sys,
     asprintf(&job->ret_val, "0\n");
 }
 
-void placement_top(char** args, struct system* sys, 
+void placement_top(char** args, struct system* sys,
     struct session* session, struct promise* job) {
 
     uint64_t placement_id = 0;
@@ -687,7 +705,7 @@ void placement_top(char** args, struct system* sys,
     asprintf(&job->ret_val, "0\n");
 }
 
-void placement_bottom(char** args, struct system* sys, 
+void placement_bottom(char** args, struct system* sys,
     struct session* session, struct promise* job) {
 
     uint64_t placement_id = 0;
@@ -727,7 +745,7 @@ void placement_bottom(char** args, struct system* sys,
     asprintf(&job->ret_val, "0\n");
 }
 
-void destroy_placement(char** args, struct system* sys, 
+void destroy_placement(char** args, struct system* sys,
     struct session* session, struct promise* job) {
 
     uint64_t placement_id = 0;
@@ -764,8 +782,14 @@ void destroy_placement(char** args, struct system* sys,
         return;
     }
 
-    // delegate to libanimate
+    // Delegate to libanimate
     animate_destroy_placement(placement->obj);
+
+    // Update sprite usage
+    placement->sprite->usage--;
+    remove_unused_sprite(sys, placement->sprite);
+
+    // Remove the placement from the list
     remove_node(placement->canvas->placements, placement_node, false);
     free(placement);
 

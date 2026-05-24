@@ -13,6 +13,21 @@
 
 volatile sig_atomic_t shutting_down = 0;
 
+void remove_unused_sprite(struct system* sys, struct sprite_wrapper* sprite) {
+    // sys->sprites->mutex must be locked
+    if (sprite->usage == 0 && sprite->owner_id == 0) {
+        // The owner has disconnected and the sprite is no longer used
+        // Remove the sprite
+        animate_destroy_sprite(sprite->obj);
+        struct node* sprite_node =
+            get(sprite_wrapper_node, sys->sprites, &sprite->id);
+        if (sprite_node != NULL) {
+            remove_node(sys->sprites, sprite_node, false);
+            free(sprite);
+        }
+    }
+}
+
 void free_session(struct node* session_node) {
     struct session* session = session_node->data;
     if (session->c2s != -1) {

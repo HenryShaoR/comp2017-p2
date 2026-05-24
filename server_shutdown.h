@@ -7,6 +7,8 @@
 
 extern volatile sig_atomic_t shutting_down;
 
+void remove_unused_sprite(struct system* sys, struct sprite_wrapper* sprite);
+
 void free_session(struct node* client_node);
 void free_user(struct node* client_node);
 void free_id_wrapper(struct node* id_wrapper);

@@ -57,13 +57,14 @@ struct canvas_wrapper {
 
 struct sprite_wrapper {
     uint64_t id;
-    uint64_t owner_id;
+    uint64_t owner_id;                      // 0: Creator has disconnected
     struct sprite* obj;                     // NotNull
+    uint64_t usage;
 };
 
 struct placement_wrapper {
     uint64_t id;
-    uint64_t owner_id;
+    uint64_t owner_id;                      // 0: Creator has disconnected
     struct sprite_placement* obj;           // NotNull
 
     struct canvas_wrapper* canvas;          // NotNull

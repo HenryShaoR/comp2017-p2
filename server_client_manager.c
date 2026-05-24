@@ -141,8 +141,12 @@ void register_session(struct system* sys, int conn_fd) {
 void unregister_user(struct user* user, struct system* sys) {
     // Remove user resources
     uint64_t uid = user->id;
-    // Remove created placements and from canvases editor lists
+
     pthread_mutex_lock(&sys->canvases->mutex);
+    pthread_mutex_lock(&sys->sprites->mutex);
+
+    // Remove user id from created placement to mark as freeable
+    // and remove user id from the canvases editor lists
     struct node* curr_canvas = sys->canvases->head;
     while (curr_canvas != NULL) {
         struct node* next_canvas = curr_canvas->next;
@@ -160,16 +164,13 @@ void unregister_user(struct user* user, struct system* sys) {
             canvas->owner_id = 0;
         }
 
-        // Remove the placements created
+        // Mark the placements created as freeable
         struct node* curr_placement = canvas->placements->head;
         while (curr_placement != NULL) {
             struct node* next_placement = curr_placement->next;
             struct placement_wrapper* placement = curr_placement->data;
             if (placement->owner_id == uid) {
-                // Remove the current user's placements
-                animate_destroy_placement(placement->obj);
-                remove_node(canvas->placements, curr_placement, false);
-                free(placement);
+                placement->owner_id = 0;
             }
             curr_placement = next_placement;
         }
@@ -177,7 +178,16 @@ void unregister_user(struct user* user, struct system* sys) {
         // Remove unused canvas
         if (canvas->owner_id == 0 && canvas->editor_id->size == 0) {
             // Remove all placements in the canvas
-            foreach(canvas->placements, free_placement, false);
+            struct node* curr = canvas->placements->head;
+            while (curr != NULL) {
+                struct node* next = curr->next;
+                struct placement_wrapper* placement = curr->data;
+                animate_destroy_placement(placement->obj);
+                placement->sprite->usage--;
+                remove_unused_sprite(sys, placement->sprite);
+                free(placement);
+                curr = next;
+            }
             free_list(canvas->placements);
             // Remove all editors
             foreach(canvas->editor_id, free_id_wrapper, false);
@@ -194,22 +204,28 @@ void unregister_user(struct user* user, struct system* sys) {
 
         curr_canvas = next_canvas;
     }
-    pthread_mutex_unlock(&sys->canvases->mutex);
 
-    // Remove created sprites
-    pthread_mutex_lock(&sys->sprites->mutex);
+    // Remove sprites created by the client that are no longer placed
+    // and mark other sprites created by the client as freeable.
     struct node* curr_sprite = sys->sprites->head;
     while (curr_sprite != NULL) {
         struct node* next = curr_sprite->next;
         struct sprite_wrapper* sprite = curr_sprite->data;
         if (sprite->owner_id == uid) {
-            animate_destroy_sprite(sprite->obj);
-            remove_node(sys->sprites, curr_sprite, false);
-            free(sprite);
+            if (sprite->usage == 0) {
+                // Free if no longer used
+                animate_destroy_sprite(sprite->obj);
+                remove_node(sys->sprites, curr_sprite, false);
+                free(sprite);
+            } else {
+                // Mark as freeable if still in use
+                sprite->owner_id = 0;
+            }
         }
         curr_sprite = next;
     }
     pthread_mutex_unlock(&sys->sprites->mutex);
+    pthread_mutex_unlock(&sys->canvases->mutex);
 }
 
 void unregister_session(struct session* session, struct system* sys,
