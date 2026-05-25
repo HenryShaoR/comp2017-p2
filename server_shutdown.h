@@ -1,11 +1,7 @@
 #ifndef P2_SERVER_SHUTDOWN_H
 #define P2_SERVER_SHUTDOWN_H
 
-#include <signal.h>
-
 #include "server_type.h"
-
-extern volatile sig_atomic_t shutting_down;
 
 void remove_unused_sprite(struct system* sys, struct sprite_wrapper* sprite);
 

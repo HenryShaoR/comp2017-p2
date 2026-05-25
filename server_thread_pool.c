@@ -122,14 +122,6 @@ struct promise* next_rpc_job(struct system* sys) {
     struct node* curr = thread_pool->jobs->head;
     struct promise* todo = NULL;
     while (true) {
-        if (shutting_down) {
-            free_list(blocked_pid);
-            free_list(blocked_cid);
-            free_list(blocked_pair);
-            pthread_mutex_unlock(&thread_pool->jobs->mutex);
-            return NULL;
-        }
-
         if (curr == NULL) {
             // Gone through all jobs
             if (todo != NULL) {
@@ -293,11 +285,6 @@ struct promise* next_reject_job(struct system* sys) {
     pthread_mutex_lock(&thread_pool->jobs->mutex);
     struct node* curr = thread_pool->jobs->head;
     while (true) {
-        if (shutting_down) {
-            pthread_mutex_unlock(&thread_pool->jobs->mutex);
-            return NULL;
-        }
-
         if (curr == NULL) {
             // When there is no job to handle, wait for the next new job
             pthread_cond_wait(&thread_pool->jobs_updated,

@@ -1,7 +1,6 @@
 #include "server_shutdown.h"
 
 #include <pthread.h>
-#include <signal.h>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -10,8 +9,6 @@
 #include "server_thread_pool.h"
 #include "server_utils.h"
 #include "server_type.h"
-
-volatile sig_atomic_t shutting_down = 0;
 
 void remove_unused_sprite(struct system* sys, struct sprite_wrapper* sprite) {
     // sys->sprites->mutex must be locked
