@@ -7,9 +7,13 @@ default: animate_server animate_client
 
 libanimate:
 	@if [ ! -d $@ ]; then \
-		echo "ERROR: libanimate not found" > /dev/stderr; \
-		echo "Download and unzip libanimate.zip from P2 resources" > /dev/stderr; \
-		false; \
+		git clone https://github.com/HenryShaoR/COMP2017-P1.git $@; \
+	fi
+	@if [ -f $@/Makefile ] && [ ! -f $@/lib/libanimate.a ]; then \
+		$(MAKE) -C $@ animate.o && \
+		mkdir -p $@/include/animate $@/lib && \
+		cp $@/animate.h $@/include/animate/animate.h && \
+		ar rcs $@/lib/libanimate.a $@/animate.o; \
 	fi
 
 
